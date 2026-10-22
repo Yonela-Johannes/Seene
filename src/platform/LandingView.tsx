@@ -7,7 +7,7 @@ import {
 } from "../core/branding";
 import { FrameSection, Kbd } from "./site";
 import { StudioPreviewDemo } from "./StudioPreviewDemo";
-import { createHref, PROJECTS_ROUTE, WALKTHROUGH_DEMO_URL } from "./api";
+import { createHref, importHref, PROJECTS_ROUTE, WALKTHROUGH_DEMO_URL } from "./api";
 import { validateWebsiteUrl } from "../core/url";
 
 function Glyph({ children }: { children: ReactNode }) {
@@ -232,7 +232,9 @@ export function LandingView() {
       return;
     }
     setUrlError("");
-    window.location.hash = createHref("walkthrough", undefined, validation.normalized!);
+    // Straight into the native import flow rather than the generic create wizard: the URL is the
+    // only thing the user chose, and it is the only choice the flow needs.
+    window.location.hash = importHref(validation.normalized!).slice(1);
   };
 
   return (
@@ -292,18 +294,26 @@ export function LandingView() {
           </div>
 
           <div className="mx-auto mt-8 grid max-w-3xl gap-3 text-left sm:grid-cols-2">
-            <div className="rounded-xl border border-[var(--seene-border)] bg-[var(--seene-surface)] p-4">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--seene-accent)]">Path 01 · Website URL</p>
+            <a
+              className="block rounded-xl border border-[var(--seene-accent)] bg-[var(--seene-surface)] p-4 transition-colors hover:bg-[var(--seene-surface-2)]"
+              href={importHref()}
+            >
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--seene-accent)]">Start with a website URL →</p>
               <p className="mt-1 text-sm text-[var(--seene-text-muted)]">
-                Paste a public or local URL. Seene inspects the served page and opens the same walkthrough Studio in your browser. Install nothing in the target site.
+                Paste a public or local URL. Seene inspects the served page in a local headless browser, discovers its sections, pages and interactions, and opens
+                them in the Studio. Nothing is installed in the target site.
               </p>
-            </div>
-            <div className="rounded-xl border border-[var(--seene-border)] bg-[var(--seene-surface)] p-4">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--seene-accent)]">Path 02 · React app</p>
+            </a>
+            <a
+              className="block rounded-xl border border-[var(--seene-border)] bg-[var(--seene-surface)] p-4 transition-colors hover:bg-[var(--seene-surface-2)]"
+              href="#install"
+            >
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--seene-text-muted)]">Integrate with a React application →</p>
               <p className="mt-1 text-sm text-[var(--seene-text-muted)]">
-                Install the package and run init. The Studio then reads your real routes and components for component scenes, camera motion and video capture.
+                Install the package and run init to open the same Studio with component instrumentation: real routes and components, camera motion, depth of
+                field and local MP4 capture.
               </p>
-            </div>
+            </a>
           </div>
 
           <div className="mx-auto mt-6 max-w-2xl space-y-2">

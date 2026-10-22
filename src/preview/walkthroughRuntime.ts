@@ -1,11 +1,3 @@
-/**
- * SOURCE OF TRUTH: resolveWalkthroughTarget, measureWalkthroughAnchors, applyWalkthroughScroll,
- * applyWalkthroughHighlights, checkWalkthroughExpectation.
- * WHAT: bind the pure walkthrough timeline to real application DOM: resolve stable targets,
- * measure variable-height sections, drive scrolling, highlight elements and verify interactions.
- * WHY: preview and export must follow the same authored sequence against the same real DOM.
- * WHERE: consumed by WalkthroughStage (preview and local MP4 capture).
- */
 import {
   resolveWalkthroughChain,
   walkthroughTargetKey,
@@ -31,10 +23,6 @@ export function safeWalkthroughQuery(container: ParentNode, selector: string): H
   }
 }
 
-/**
- * Resolve a walkthrough target to a real element using stable Seene attributes first, then an
- * explicit selector. Text matching and coordinates are never used.
- */
 export function resolveWalkthroughTarget(container: ParentNode, target: WalkthroughTarget | undefined): HTMLElement | null {
   if (!target) return null;
   if (target.selector) {
@@ -82,13 +70,30 @@ export type WalkthroughAnchor = {
   height: number;
 };
 
-function offsetWithin(scroller: HTMLElement, element: HTMLElement): { offsetTop: number; height: number } {
+export function offsetWithinContainer(scroller: HTMLElement, element: HTMLElement): { offsetTop: number; height: number } {
   const scrollerRect = scroller.getBoundingClientRect();
   const elementRect = element.getBoundingClientRect();
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(scroller) : undefined;
+  const borderTop = style ? Number.parseFloat(style.borderTopWidth) || 0 : 0;
+  const scrollTop = scroller.scrollTop || 0;
   return {
-    offsetTop: elementRect.top - scrollerRect.top + (scroller.scrollTop || 0),
+    offsetTop: elementRect.top - scrollerRect.top - borderTop + scrollTop,
     height: elementRect.height,
   };
+}
+
+/** The deepest scrollTop the container accepts, measured rather than inferred from layout. */
+export function maxScrollTop(scroller: HTMLElement): number {
+  const max = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+  if (max <= 0) return 0;
+  const previous = scroller.scrollTop;
+  try {
+    scroller.scrollTop = max + 1000;
+    // What the element accepted *is* the end; a box that accepts nothing has nowhere to scroll.
+    return Math.max(0, Math.min(scroller.scrollTop, Number.MAX_SAFE_INTEGER));
+  } finally {
+    if (scroller.scrollTop !== previous) scroller.scrollTop = previous;
+  }
 }
 
 export function measureWalkthroughAnchors(scroller: HTMLElement, document: WalkthroughDocument): WalkthroughAnchor[] {
@@ -99,7 +104,7 @@ export function measureWalkthroughAnchors(scroller: HTMLElement, document: Walkt
   }
   return [...byKey.entries()].map(([key, target]) => {
     const element = resolveWalkthroughTarget(scroller, target);
-    const measured = element ? offsetWithin(scroller, element) : { offsetTop: 0, height: 0 };
+    const measured = element ? offsetWithinContainer(scroller, element) : { offsetTop: 0, height: 0 };
     return { key, target, element, offsetTop: measured.offsetTop, height: measured.height };
   });
 }
@@ -115,11 +120,6 @@ export function scrollTopForAnchor(anchor: WalkthroughAnchor, scroller: HTMLElem
   return Math.max(0, base + offsetPx);
 }
 
-/**
- * Map a fractional anchor index (as produced by the timeline) to a pixel scroll offset. When
- * sections are unknown (targets unresolved), anchors collapse to evenly spaced stops so the
- * preview still moves, while validation surfaces the missing targets.
- */
 export function resolveWalkthroughScrollTop(
   anchors: WalkthroughAnchor[],
   anchorIndex: number,
@@ -128,7 +128,7 @@ export function resolveWalkthroughScrollTop(
   offsetPx: number,
 ): number {
   if (anchors.length === 0) return 0;
-  const maxScroll = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+  const maxScroll = maxScrollTop(scroller);
   const clamped = Math.max(0, Math.min(anchors.length - 1, anchorIndex));
   const lower = Math.floor(clamped);
   const upper = Math.min(anchors.length - 1, lower + 1);
@@ -139,9 +139,24 @@ export function resolveWalkthroughScrollTop(
   return Math.max(0, Math.min(maxScroll, resolved));
 }
 
-export function applyWalkthroughScroll(scroller: HTMLElement, top: number): void {
-  if (Math.abs((scroller.scrollTop || 0) - top) < 0.5) return;
-  scroller.scrollTop = top;
+export type WalkthroughScrollResult = { ok: boolean; requested: number; reached: number; message?: string };
+
+export function applyWalkthroughScroll(scroller: HTMLElement, top: number, options?: { force?: boolean }): WalkthroughScrollResult {
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(scroller) : undefined;
+  if (style && style.scrollBehavior === "smooth" && scroller.style.scrollBehavior !== "auto") scroller.style.scrollBehavior = "auto";
+  const target = Math.max(0, top);
+  if (!options?.force && Math.abs((scroller.scrollTop || 0) - target) < 0.5) return { ok: true, requested: target, reached: scroller.scrollTop || 0 };
+  scroller.scrollTop = target;
+  const reached = scroller.scrollTop || 0;
+  if (Math.abs(reached - target) > 2) {
+    return {
+      ok: false,
+      requested: target,
+      reached,
+      message: `The scroll container accepted ${Math.round(reached)}px of the requested ${Math.round(target)}px. Check that its content can scroll.`,
+    };
+  }
+  return { ok: true, requested: target, reached };
 }
 
 export function clearWalkthroughHighlights(root: ParentNode): void {
@@ -184,7 +199,6 @@ export function clickabilityIssue(element: HTMLElement): string | undefined {
   return undefined;
 }
 
-/** Execute a real DOM click on a resolved target. Returns a diagnostic when it cannot run. */
 export function clickWalkthroughTarget(element: HTMLElement): { ok: boolean; message?: string } {
   const issue = clickabilityIssue(element);
   if (issue) return { ok: false, message: issue };
@@ -249,4 +263,42 @@ export function awaitWalkthroughExpectation(
     const timer = setInterval(check, 50);
     signal?.addEventListener("abort", abort);
   });
+}
+
+export function resolveInFrame(document: Document, selector: string | undefined, label?: string): HTMLElement | null {
+  if (selector) {
+    const matched = safeWalkthroughQuery(document, selector);
+    if (matched) return matched;
+    // Hash routes embed their own ids in the path; retry against the fragment only.
+    if (selector.includes(" > #") || /^#\S+ >/.test(selector)) {
+      const tail = selector.slice(selector.lastIndexOf(" > ") + 3);
+      const retried = safeWalkthroughQuery(document, tail);
+      if (retried) return retried;
+    }
+  }
+
+  const normalize = (value: string) => value.replace(/…$/, "").trim().toLowerCase();
+  const text = normalize(label ?? "");
+  if (text.length < 3) return null;
+  const candidates = Array.from(document.querySelectorAll<HTMLElement>("section, article, header, h1, h2, h3"));
+  const matches = candidates.filter(element => {
+    const heading = element.matches("h1, h2, h3") ? element : element.querySelector("h1, h2, h3");
+    const value = normalize(heading?.textContent ?? "");
+    if (!value) return false;
+    return value.includes(text) || text.includes(value);
+  });
+  const groups = matches.filter(element => !matches.some(other => other !== element && other.contains(element)));
+  return groups.length === 1 ? groups[0]! : null;
+}
+
+export function scrollContainerFor(document: Document, element: HTMLElement): HTMLElement {
+  let current: HTMLElement | null = element.parentElement;
+  while (current && current !== document.body && current !== document.documentElement) {
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(current) : undefined;
+    const scrollable = current.scrollHeight > current.clientHeight + 1;
+    const overflow = style?.overflowY;
+    if (scrollable && (overflow === "auto" || overflow === "scroll" || overflow === "overlay")) return current;
+    current = current.parentElement;
+  }
+  return (document.scrollingElement || document.documentElement) as HTMLElement;
 }

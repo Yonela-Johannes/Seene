@@ -111,6 +111,7 @@ export type CompositionKind = "scene" | "walkthrough";
 export type Route =
   | { view: "home" }
   | { view: "projects" }
+  | { view: "import"; url?: string }
   | { view: "create"; kind?: CompositionKind; project?: string; url?: string }
   | { view: "studio"; project: string; scene?: string }
   | { view: "website"; url: string; step?: string }
@@ -120,6 +121,10 @@ export type Route =
 export const HOME_ROUTE = "#/";
 export const PROJECTS_ROUTE = "#/projects";
 export const CREATE_ROUTE = "#/create";
+export const IMPORT_ROUTE = "#/import";
+export function importHref(url?: string): string {
+  return url ? `${IMPORT_ROUTE}?url=${encodeURIComponent(url)}` : IMPORT_ROUTE;
+}
 export const WALKTHROUGH_DEMO_URL = `${import.meta.env.BASE_URL ?? "/"}tests/preview/walkthrough-fixture.html?seene-mode=scroll`;
 export function studioHref(project: string, scene?: string): string {
   const base = `#/projects/${encodeURIComponent(project)}`;
@@ -150,6 +155,10 @@ export function readRoute(hash: string): Route {
   const { segments: parts, params } = splitHash(hash);
   const [head] = parts;
   if (!head) return { view: "home" };
+  if (head === "import") {
+    const url = params.get("url");
+    return { view: "import", ...(url ? { url: decodeURIComponent(url) } : {}) };
+  }
   if (head === "create") {
     const kindParam = params.get("kind");
     const kind = kindParam === "scene" || kindParam === "walkthrough" ? kindParam : undefined;

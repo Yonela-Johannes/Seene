@@ -1,10 +1,5 @@
-/** SOURCE OF TRUTH: Seene local project console.
- * WHAT: register local React projects, spot ones Seene already found on this machine, and open their studios.
- * WHY: the public landing page is static; this console needs the local platform server.
- * WHERE: Platform renders it at #/projects.
- */
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { createHref, HOME_ROUTE, platformApi, settingsHref, studioHref, websiteStudioHref } from "./api";
+import { createHref, HOME_ROUTE, importHref, platformApi, settingsHref, studioHref, websiteStudioHref } from "./api";
 import { useResource } from "./data";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { DirectoryPicker } from "./DirectoryPicker";
@@ -204,7 +199,10 @@ export function ProjectsView() {
             <section className="space-y-4" aria-labelledby="website-walkthroughs-heading">
               <div className="flex items-center justify-between">
                 <h2 id="website-walkthroughs-heading" className="text-xl font-medium tracking-tight">Website walkthroughs</h2>
-                <span className="font-mono text-xs text-[var(--seene-text-muted)]">{websiteList.length} saved</span>
+                <span className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-[var(--seene-text-muted)]">{websiteList.length} saved</span>
+                  <a className="seene-btn seene-btn-secondary seene-btn-nav" href={importHref()}>+ Import URL</a>
+                </span>
               </div>
               <p className="text-xs text-[var(--seene-text-muted)]">
                 Websites imported by URL are stored locally and need no npm package in the target site.
@@ -216,7 +214,7 @@ export function ProjectsView() {
                 <div className="space-y-2 rounded-md border border-dashed border-[var(--seene-border)] bg-[var(--seene-surface)] p-8 text-center">
                   <p className="text-sm font-medium">No website walkthroughs yet</p>
                   <p className="text-xs text-[var(--seene-text-muted)]">
-                    Paste a website URL on the <a className="underline" href={HOME_ROUTE}>overview page</a> to import one.
+                    <a className="underline" href={importHref()}>Start with a website URL</a> to import one. No package is installed in the site.
                   </p>
                 </div>
               )}

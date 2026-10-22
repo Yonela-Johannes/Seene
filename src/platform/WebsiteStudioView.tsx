@@ -19,11 +19,13 @@ import {
 } from "../core";
 import { previewTheme } from "../preview/theme";
 import { usePreviewSession } from "../preview/session";
+import { useSceneCapture } from "../react";
 import { WalkthroughInspector } from "../preview/WalkthroughInspector";
 import { WalkthroughTimeline } from "../preview/WalkthroughTimeline";
 import { measureElementTop } from "../preview/WebsiteWalkthrough";
+import { resolveInFrame, scrollContainerFor } from "../preview/walkthroughRuntime";
 import type { WebsiteProject } from "../core";
-import { platformApi, PROJECTS_ROUTE } from "./api";
+import { importHref, platformApi, PROJECTS_ROUTE } from "./api";
 import { useResource } from "./data";
 import { Notice } from "./ui";
 
@@ -57,7 +59,12 @@ export function WebsiteStudioView({ url, initialScene }: { url: string; initialS
     );
   }
   if (!project) {
-    return <p className="px-6 py-12 text-sm text-[var(--seene-text-muted)]">Loading website project…</p>;
+    return (
+      <div className="mx-auto max-w-3xl space-y-4 px-6 py-12">
+        <p role="status" className="text-sm text-[var(--seene-text-muted)]">Opening the saved walkthrough…</p>
+        <a className="seene-btn seene-btn-secondary seene-btn-nav" href={importHref()}>← Import a website</a>
+      </div>
+    );
   }
   // Re-key on the persisted revision so "Reload" adopts a changed document (including the
   // freshest inspection) instead of keeping stale editor state from the previous fetch.
@@ -80,6 +87,8 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [history, setHistory] = useState({ undo: 0, redo: 0 });
+  const viewportRef = useRef<HTMLDivElement>(null);
   const lastSaved = useRef(JSON.stringify(project.walkthrough));
   const autosave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlighted = useRef<HTMLElement | null>(null);
@@ -144,16 +153,19 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
     if (options?.history !== false) {
       undoStack.current.push(document);
       redoStack.current = [];
+      setHistory({ undo: undoStack.current.length, redo: 0 });
     }
     setDocument(next);
-    if (next.nodes.some(node => node.id === selectedId)) return;
-    setSelectedId(next.nodes[1]?.id ?? next.nodes[0]?.id ?? null);
+    // Keep the current selection while it still exists: undoing an edit must not also jump the
+    // inspector to a different step. Only a deleted step selects a neighbour.
+    setSelectedId(current => (current && next.nodes.some(node => node.id === current) ? current : next.nodes[1]?.id ?? next.nodes[0]?.id ?? null));
   }, [document, selectedId]);
 
   const undo = useCallback(() => {
     const previous = undoStack.current.pop();
     if (!previous) return;
     redoStack.current.push(document);
+    setHistory({ undo: undoStack.current.length, redo: redoStack.current.length });
     setDocument(previous);
   }, [document]);
 
@@ -161,8 +173,30 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
     const next = redoStack.current.pop();
     if (!next) return;
     undoStack.current.push(document);
+    setHistory({ undo: undoStack.current.length, redo: redoStack.current.length });
     setDocument(next);
   }, [document]);
+
+  // Preview the authored frame at the size the pane actually has.
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      if (!width || !height) return;
+      const scale = Math.min(1, width / Math.max(1, document.settings.width), height / Math.max(1, document.settings.height));
+      element.style.setProperty("--seene-stage-scale", String(Number(scale.toFixed(4))));
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    measure();
+    return () => observer?.disconnect();
+  }, [document.settings.width, document.settings.height]);
+
+  // Local capture hook: the same bridge the npm Studio registers, so `seene export` can seek
+  // this preview. Video rendering stays a CLI concern; this only exposes deterministic seeks.
+  useSceneCapture({ durationMs: session.durationMs, seek: ms => session.seek(ms) });
 
   const addNode = useCallback((type: WalkthroughNodeType, init?: Partial<Parameters<typeof createWalkthroughNode>[1]>) => {
     const id = `${type}-${Date.now().toString(36).slice(-5)}`;
@@ -180,12 +214,14 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
     apply(updateWalkthroughNode(document, selectedId, patch).document);
   }, [apply, document, selectedId]);
 
+  // Selecting a step must move the preview to that step. Seeking only paused and set the clock,
+  // so a click on "Features" left the page exactly where it was.
   const selectNode = useCallback((id: string, seek = true) => {
     setSelectedId(id);
     setInspectorTab("node");
     if (!seek) return;
     const step = schedule.steps.find(item => item.nodeId === id);
-    if (step) session.seek(step.startTime + Math.min(step.durationMs, 40));
+    if (step) session.seek(step.startTime);
   }, [schedule.steps, session]);
 
   const exportConfig = useCallback(() => {
@@ -239,9 +275,9 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
       highlighted.current.style.outlineOffset = "";
       highlighted.current = null;
     }
-    const target = node.target?.selector ? frameDocument.querySelector<HTMLElement>(node.target.selector) : null;
+    const target = resolveInFrame(frameDocument, node.target?.selector, node.target?.label);
     if (target) {
-      const scroller = (frameDocument.scrollingElement || frameDocument.documentElement) as HTMLElement;
+      const scroller = scrollContainerFor(frameDocument, target);
       try {
         if (node.type === "show" || node.type === "scroll") {
           const align = node.scroll?.align ?? "start";
@@ -283,7 +319,7 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
             aria-label="Walkthrough title"
             className="seene-studio-title"
             value={document.title}
-            onChange={event => setDocument({ ...document, title: event.target.value || "Walkthrough" })}
+            onChange={event => apply({ ...document, title: event.target.value || "Walkthrough" }, { history: false })}
           />
           <span className="seene-studio-badge" data-state={review.valid ? "valid" : "invalid"}>
             {review.valid ? `${schedule.steps.length} steps` : `${review.issues.length} issue${review.issues.length === 1 ? "" : "s"}`}
@@ -293,8 +329,8 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
         <div className="seene-studio-topbar-group">
           <a className="seene-control" href={project.url} target="_blank" rel="noreferrer noopener">Open live site</a>
           <button type="button" className="seene-control" onClick={exportConfig}>Export JSON</button>
-          <button type="button" className="seene-control" onClick={undo} disabled={undoStack.current.length === 0} aria-label="Undo">Undo</button>
-          <button type="button" className="seene-control" onClick={redo} disabled={redoStack.current.length === 0} aria-label="Redo">Redo</button>
+          <button type="button" className="seene-control" onClick={undo} disabled={history.undo === 0} aria-label="Undo">Undo</button>
+          <button type="button" className="seene-control" onClick={redo} disabled={history.redo === 0} aria-label="Redo">Redo</button>
           <button type="button" className="seene-control" onClick={() => setSidebar(value => !value)} aria-pressed={sidebar}>Nodes</button>
           <button type="button" className="seene-control" onClick={() => setInspector(value => !value)} aria-pressed={inspector}>Inspector</button>
           <button type="button" className="seene-control" onClick={() => void onReload()}>Reload</button>
@@ -356,7 +392,7 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
         ) : null}
 
         <div className="seene-studio-main">
-          <div className="seene-studio-viewport seene-viewport" aria-label="Website preview">
+          <div className="seene-studio-viewport seene-viewport" aria-label="Website preview" ref={viewportRef} style={{ "--seene-stage-scale": 1 } as CSSProperties}>
             {project.inspection.canIframe ? (
               <iframe
                 ref={iframeRef}
@@ -365,10 +401,10 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
                 referrerPolicy="no-referrer"
                 onLoad={() => setIframeReady(true)}
-                style={{ width: "100%", height: "100%", border: 0, background: "#fff" }}
+                style={{ width: "100%", height: "100%", border: 0, background: "#fff", transform: "scale(var(--seene-stage-scale, 1))", transformOrigin: "center center" }}
               />
             ) : project.inspection.previewImage ? (
-              <img src={project.inspection.previewImage} alt={`Inspected snapshot of ${project.inspection.title}`} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+              <img src={project.inspection.previewImage} alt={`Inspected snapshot of ${project.inspection.title}`} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top", transform: "scale(var(--seene-stage-scale, 1))" }} />
             ) : (
               <div className="seene-empty seene-chrome" style={{ height: "100%" }}>
                 <h1>{project.inspection.title}</h1>
@@ -420,9 +456,11 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
             tab={inspectorTab}
             status={statusText}
             onTabChange={setInspectorTab}
-            onUpdateDocument={patch => setDocument({ ...document, ...patch })}
+            // Through `apply`, so document edits enter history (Undo works) and trigger the same
+            // debounced save as every other edit.
+            onUpdateDocument={patch => apply({ ...document, ...patch })}
             onUpdateNode={updateSelected}
-            onUpdateGlobals={patch => setDocument({ ...document, settings: { ...document.settings, ...patch } })}
+            onUpdateGlobals={patch => apply({ ...document, settings: { ...document.settings, ...patch } })}
             onConnect={toId => { if (selectedId) apply(connectWalkthroughNodes(document, selectedId, toId).document); }}
             onResetNode={() => { if (selectedId) apply(updateWalkthroughNode(document, selectedId, createWalkthroughNode(selected?.type ?? "show", { id: selectedId })).document); }}
             onExportConfig={exportConfig}

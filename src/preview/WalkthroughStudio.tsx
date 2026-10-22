@@ -124,6 +124,22 @@ export function WalkthroughStudio({
   const [sidebar, setSidebar] = useState(true);
   const [inspector, setInspector] = useState(true);
 
+  const [history, setHistory] = useState({ undo: 0, redo: 0 });
+  useEffect(() => {
+    const element = viewport;
+    if (!element) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      if (!width || !height) return;
+      const scale = Math.min(1, width / Math.max(1, walkthrough.settings.width), height / Math.max(1, walkthrough.settings.height));
+      element.style.setProperty("--seene-stage-scale", String(Number(scale.toFixed(4))));
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    measure();
+    return () => observer?.disconnect();
+  }, [viewport, walkthrough.settings.width, walkthrough.settings.height]);
   const undoStack = useRef<WalkthroughDocument[]>([]);
   const redoStack = useRef<WalkthroughDocument[]>([]);
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -137,6 +153,7 @@ export function WalkthroughStudio({
       if (options?.history !== false) {
         undoStack.current.push(walkthrough);
         redoStack.current = [];
+        setHistory({ undo: undoStack.current.length, redo: 0 });
       }
       const nextCompiled = compileWalkthrough(next);
       onDefinitionChange({
@@ -166,6 +183,7 @@ export function WalkthroughStudio({
     const previous = undoStack.current.pop();
     if (!previous) return;
     redoStack.current.push(walkthrough);
+    setHistory({ undo: undoStack.current.length, redo: redoStack.current.length });
     pushDefinition(previous, { history: false });
   }, [pushDefinition, walkthrough]);
 
@@ -173,6 +191,7 @@ export function WalkthroughStudio({
     const next = redoStack.current.pop();
     if (!next) return;
     undoStack.current.push(walkthrough);
+    setHistory({ undo: undoStack.current.length, redo: redoStack.current.length });
     pushDefinition(next, { history: false });
   }, [pushDefinition, walkthrough]);
 
@@ -445,10 +464,10 @@ export function WalkthroughStudio({
           ) : null}
         </div>
         <div className="seene-studio-topbar-group">
-          <button type="button" className="seene-control" onClick={undo} disabled={undoStack.current.length === 0} aria-label="Undo">
+          <button type="button" className="seene-control" onClick={undo} disabled={history.undo === 0} aria-label="Undo">
             Undo
           </button>
-          <button type="button" className="seene-control" onClick={redo} disabled={redoStack.current.length === 0} aria-label="Redo">
+          <button type="button" className="seene-control" onClick={redo} disabled={history.redo === 0} aria-label="Redo">
             Redo
           </button>
           <button type="button" className="seene-control" onClick={() => setSidebar(value => !value)} aria-pressed={sidebar}>
@@ -568,7 +587,12 @@ export function WalkthroughStudio({
 
         <div className="seene-studio-main">
           <div className="seene-studio-viewport seene-viewport" ref={setViewport} aria-label="Walkthrough preview">
-            <div className="seene-canvas" data-seene-capture="scene" data-seene-valid={session.valid ? "true" : "false"}>
+            <div
+              className="seene-canvas"
+              data-seene-capture="scene"
+              data-seene-valid={session.valid ? "true" : "false"}
+              style={{ transform: "scale(var(--seene-stage-scale, 1))", transformOrigin: "center center" }}
+            >
               <WalkthroughStage
                 definition={definition}
                 document={walkthrough}

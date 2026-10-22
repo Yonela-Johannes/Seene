@@ -3,9 +3,10 @@ import { ProjectsView } from "./ProjectsView";
 import { SettingsView } from "./SettingsView";
 import { StudioView } from "./StudioView";
 import { CreateView } from "./CreateView";
+import { ImportView } from "./ImportView";
 import { PresentationView } from "./PresentationView";
 import { WebsiteStudioView } from "./WebsiteStudioView";
-import { CREATE_ROUTE, PROJECTS_ROUTE } from "./api";
+import { CREATE_ROUTE, IMPORT_ROUTE, PROJECTS_ROUTE } from "./api";
 import { useHashRoute } from "./data";
 import { SiteHeader, useSiteShortcuts } from "./site";
 import { useEffect, useState } from "react";
@@ -13,6 +14,7 @@ import { SEENE_INSTALL_COMMAND } from "../core/branding";
 
 const COMMANDS = [
   { label: "Go to overview", href: "#/" },
+  { label: "Start with a website URL", href: IMPORT_ROUTE },
   { label: "Open the local studio", href: PROJECTS_ROUTE },
   { label: "Create a scene", href: `${CREATE_ROUTE}?kind=scene` },
   { label: "Create a walkthrough", href: `${CREATE_ROUTE}?kind=walkthrough` },
@@ -34,6 +36,7 @@ export function Platform() {
       <main>
         {route.view === "home" && <LandingView />}
         {route.view === "projects" && <ProjectsView />}
+        {route.view === "import" && <ImportView {...(route.url ? { initialUrl: route.url } : {})} />}
         {route.view === "create" && <CreateView initialKind={route.kind} initialProject={route.project} initialUrl={route.url} />}
         {route.view === "studio" && <StudioView project={route.project} initialScene={route.scene} />}
         {route.view === "website" && <WebsiteStudioView url={route.url} initialScene={route.step} />}

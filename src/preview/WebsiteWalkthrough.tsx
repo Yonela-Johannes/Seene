@@ -1,9 +1,9 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WebsiteSection } from "./WebsiteSection";
-import { 
-  DiscoveredSection, 
-  discoverExplicitSections, 
+import {
+  DiscoveredSection,
+  discoverExplicitSections,
   discoverSemanticSections
 } from "./sectionDiscovery";
 import {
@@ -17,38 +17,27 @@ import {
 } from "./websiteTimeline";
 
 export type WebsiteSectionDefinition = {
-  /** Unique identifier for the section */
   id: string;
-  /** Human-readable label displayed in UI controls, tooltips, or navigation */
   label: string;
-  /** Optional duration for this section in milliseconds */
   duration?: number;
-  /** Optional pause before this section in milliseconds */
   pause?: number;
-  /** Optional scroll offset to position this section within the viewport */
+
   scrollOffset?: number;
-  /** Section content - rendered as normal React children */
   children: ReactNode;
 };
 
 export type WebsiteWalkthroughProps = {
-  /** Full-page content mode - accepts complete React page content */
   children?: ReactNode;
-  /** Explicit-section mode - ordered list of section definitions */
+
   sections?: WebsiteSectionDefinition[];
-  /** Optional CSS class for the walkthrough container */
+
   className?: string;
-  /** Enable timeline playback controls */
   enableTimeline?: boolean;
-  /** Called when timeline duration changes */
   onDurationChange?: (duration: number) => void;
-  /** Called when play/pause state changes */
+
   onPlayPause?: (playing: boolean) => void;
-  /** Called when seek position changes */
   onSeek?: (time: number) => void;
-  /** Format function for timeline timestamps */
   formatTime?: (ms: number) => string;
-  /** External timeline state (when controlled) */
   seekTime?: number;
   isPlaying?: boolean;
   duration?: number;
@@ -58,6 +47,32 @@ export type WebsiteWalkthroughProps = {
   startOffset?: number | string;
   endOffset?: number | string;
 };
+
+export function readMaxScrollTop(viewport: HTMLElement): number {
+  const layoutMax = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+  const previous = viewport.scrollTop;
+  try {
+    viewport.scrollTop = layoutMax + 1000;
+    const accepted = viewport.scrollTop;
+    if (accepted >= layoutMax) return layoutMax;
+    return Math.max(0, accepted);
+  } finally {
+    if (viewport.scrollTop !== previous) viewport.scrollTop = previous;
+  }
+}
+
+export function applyScrollTop(viewport: HTMLElement, top: number): { ok: boolean; reached: number; message?: string } {
+  const declared = [viewport.style.overflowY, viewport.style.overflow].find(value => value === "visible" || value === "clip");
+  if (declared && viewport.scrollHeight > viewport.clientHeight) {
+    return { ok: false, reached: viewport.scrollTop, message: `The scroll container is ${declared}, so it cannot scroll.` };
+  }
+  if (typeof getComputedStyle === "function" && getComputedStyle(viewport).scrollBehavior === "smooth") {
+    viewport.style.scrollBehavior = "auto";
+  }
+  viewport.scrollTop = Math.max(0, top);
+  const reached = viewport.scrollTop;
+  return { ok: Math.abs(reached - top) <= 2, reached };
+}
 
 function easeProgress(progress: number, easing: "linear" | "ease-in-out"): number {
   if (easing === "linear") return progress;
@@ -153,14 +168,38 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
   const maxScrollDistanceRef = useRef(0);
   const lastReportedAutoDuration = useRef(0);
   const appliedScrollTop = useRef<number | null>(null);
-  
+  const syncingFrame = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sectionsRevision, setSectionsRevision] = useState(0);
+  const pendingScroll = useRef<number | null>(null);
+  const settledScrollTop = useRef<number | null>(null);
+  const syncScroll = useCallback((next: number): boolean => {
+    const viewport = viewportRef.current;
+    if (!viewport) return false;
+    if (settledScrollTop.current !== null && Math.abs(settledScrollTop.current - next) <= 2 && Math.abs(viewport.scrollTop - next) <= 2) return true;
+    const result = applyScrollTop(viewport, next);
+    settledScrollTop.current = result.reached;
+    return result.ok;
+  }, []);
+
   // Use external state if provided, otherwise internal
   const seekTimeValue = seekTime !== undefined ? seekTime : internalSeekTime;
   const isPlayingValue = isPlaying !== undefined ? isPlaying : internalIsPlaying;
   const durationValue = duration !== undefined ? duration : internalDuration;
 
-  // Viewport ref for section discovery and measurement
   const viewportRef = useRef<HTMLDivElement>(null);
+  const containerHasOverflow = (viewport: HTMLElement | null): boolean => {
+    if (!viewport) return false;
+    return viewport.scrollHeight > viewport.clientHeight;
+  };
+  const presentScroll = useCallback((top: number, fallback: number, options?: { force?: boolean; fromSections?: boolean }) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return false;
+    const max = readMaxScrollTop(viewport);
+    const target = options?.fromSections ? Math.max(0, top) : Math.max(0, Math.min(top, max || fallback));
+    if (!options?.force && pendingScroll.current !== null && Math.abs(pendingScroll.current - target) <= 2 && Math.abs((viewport.scrollTop || 0) - target) <= 2) return true;
+    pendingScroll.current = target;
+    return applyScrollTop(viewport, target).ok;
+  }, []);
   const resolveOffset = useCallback((offset: number | string | undefined, fallback: number) => {
     const viewport = viewportRef.current;
     if (offset === undefined || offset === "") return fallback;
@@ -172,7 +211,7 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
       .find(element => element.dataset.sectionId === offset);
     return section ? measureElementTop(section, viewport) : fallback;
   }, []);
-  
+
   // Discovered sections state
   const [discoveredSections, setDiscoveredSections] = useState<DiscoveredSection[]>([]);
   const [sectionBoundaries, setSectionBoundaries] = useState<SectionBoundary[]>([]);
@@ -186,12 +225,6 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
     return undefined;
   }, [explicitSections]);
 
-  // Section discovery and measurement. Discovery depends on the *presence* of children and on
-  // the explicit definitions, not on their React identity: parents that re-render on scroll
-  // produce a new `children` element every frame. Re-running discovery on every one of those
-  // renders cascaded state updates (section measurements -> boundaries -> scroll sync) until
-  // React reported "Maximum update depth exceeded". DOM changes are handled by the mutation
-  // observer below instead.
   const hasChildren = children !== undefined && children !== null && children !== false;
   useEffect(() => {
     if (!viewportRef.current) return;
@@ -225,8 +258,6 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
       }
     };
 
-    // Measure sections and update state. Equality is checked so observers firing during normal
-    // scrolling (with unchanged measurements) do not schedule a new render or timeline pass.
     const measureSections = () => {
       const measured: DiscoveredSection[] = [];
 
@@ -256,7 +287,7 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
       discovered.forEach(section => current.observe(section.element));
     };
 
-    // Setup resize observer for remeasurement
+    setSectionsRevision(value => value + 1);
     observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureSections) : null;
 
     // Setup mutation observer for content changes. Re-discovering here (rather than relying on a
@@ -292,16 +323,16 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
       setSectionBoundaries(previous => previous.length === 0 ? previous : []);
       return;
     }
-    
+
     const options: TimelineOptions = {
       duration: durationValue || 0,
       useHeightWeightedTiming: true,
       clamp: true,
     };
-    
+
     const boundaries = calculateSectionBoundaries(discoveredSections, options);
     setSectionBoundaries(previous => sameBoundaries(previous, boundaries) ? previous : boundaries);
-    
+
     if (!durationValue && boundaries.length > 0) {
       const totalDuration = boundaries.reduce((sum, boundary) => sum + (boundary.pause || 0) + (boundary.duration || 0), 0);
       setInternalDuration(totalDuration);
@@ -312,19 +343,19 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
   // Timeline synchronization effect
   useEffect(() => {
     if (!enableTimeline || sectionBoundaries.length === 0) return;
-    
+
     // Handle external seekTime changes
     if (seekTime !== undefined && seekTime !== seekTimeValue) {
       setInternalSeekTime(seekTime);
       onSeek?.(seekTime);
     }
-    
+
     // Handle external isPlaying changes
     if (isPlaying !== undefined && isPlaying !== isPlayingValue) {
       setInternalIsPlaying(isPlaying);
       onPlayPause?.(isPlaying);
     }
-    
+
     return () => {
       // Cleanup
     };
@@ -366,7 +397,7 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
   const syncScrollMetrics = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    const max = readMaxScrollTop(viewport);
     maxScrollDistanceRef.current = max;
     setMaxScrollDistance(previous => previous === max ? previous : max);
     if (!combinedSections && max > 0) {
@@ -419,22 +450,22 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
   }, [syncScrollMetrics]);
 
   // Synchronize timeline time to viewport scroll position
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!viewportRef.current) return;
     const options: TimelineOptions = { duration: durationValue || 5000, clamp: true };
     const max = maxScrollDistanceRef.current;
+    if (syncingFrame.current) clearTimeout(syncingFrame.current);
+    syncingFrame.current = setTimeout(() => { syncingFrame.current = null; }, 16);
 
     if (combinedSections && sectionBoundaries.length > 0) {
       const state = evaluateTimelineState(seekTimeValue, options, sectionBoundaries);
-      const nextScroll = max > 0 ? Math.min(Math.max(0, state.scrollPosition), max) : state.scrollPosition;
-      if (Math.abs(viewportRef.current.scrollTop - nextScroll) > 2) {
-        appliedScrollTop.current = nextScroll;
-        viewportRef.current.scrollTop = nextScroll;
-      }
+      const nextScroll = state.scrollPosition;
+      presentScroll(nextScroll, max, { fromSections: true });
       return;
     }
 
-    if (durationValue > 0 && max > 0) {
+    const liveMax = viewportRef.current ? readMaxScrollTop(viewportRef.current) : max;
+    if (durationValue > 0 && liveMax > 0) {
       const topHold = Math.max(0, Math.min(holdAtTopMs, durationValue));
       const bottomHold = Math.max(0, Math.min(holdAtBottomMs, durationValue - topHold));
       const activeDuration = Math.max(1, durationValue - topHold - bottomHold);
@@ -443,28 +474,24 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
         : seekTimeValue >= durationValue - bottomHold
           ? 1
           : (seekTimeValue - topHold) / activeDuration;
-      const start = Math.max(0, Math.min(max, resolveOffset(startOffset, 0)));
-      const end = Math.max(0, Math.min(max, resolveOffset(endOffset, max)));
+      const start = Math.max(0, Math.min(liveMax, resolveOffset(startOffset, 0)));
+      const end = Math.max(0, Math.min(liveMax, resolveOffset(endOffset, liveMax)));
       const progress = easeProgress(Math.min(Math.max(rawProgress, 0), 1), easing);
       const nextScroll = start + progress * (end - start);
-      if (Math.abs(viewportRef.current.scrollTop - nextScroll) > 2) {
-        appliedScrollTop.current = nextScroll;
-        viewportRef.current.scrollTop = nextScroll;
-      }
-    } else if (durationValue > 0 && viewportRef.current.scrollTop !== 0) {
-      appliedScrollTop.current = 0;
-      viewportRef.current.scrollTop = 0;
+      presentScroll(nextScroll, liveMax);
+    } else if (durationValue > 0 && (viewportRef.current?.scrollTop ?? 0) !== 0 && containerHasOverflow(viewportRef.current)) {
+      presentScroll(0, 0, { force: true });
     }
-  }, [seekTimeValue, durationValue, sectionBoundaries, maxScrollDistance, holdAtTopMs, holdAtBottomMs, startOffset, endOffset, easing, resolveOffset]);
+  }, [seekTimeValue, durationValue, sectionBoundaries, sectionsRevision, maxScrollDistance, holdAtTopMs, holdAtBottomMs, startOffset, endOffset, easing, resolveOffset, presentScroll]);
 
   const handleViewportScroll = useCallback(() => {
     if ((!enableTimeline && seekTime === undefined) || !viewportRef.current || isPlayingValue) return;
     const currentScroll = viewportRef.current.scrollTop;
-    // Ignore scroll events produced by the timeline -> scroll synchronization effect.
-    if (appliedScrollTop.current !== null && Math.abs(currentScroll - appliedScrollTop.current) <= 2) {
-      appliedScrollTop.current = null;
-      return;
-    }
+    if (syncingFrame.current) return;
+    if (appliedScrollTop.current !== null && Math.abs(currentScroll - appliedScrollTop.current) <= 2) return;
+    if (pendingScroll.current !== null && Math.abs(currentScroll - pendingScroll.current) <= 2) return;
+    appliedScrollTop.current = null;
+    settledScrollTop.current = null;
     const totalDuration = durationValue || 5000;
     const range = maxScrollDistanceRef.current || 1;
     const topHold = Math.max(0, Math.min(holdAtTopMs, totalDuration));
@@ -490,6 +517,11 @@ export function WebsiteWalkthrough(props: WebsiteWalkthroughProps): ReactNode {
       }
     }
   }, [enableTimeline, seekTime, durationValue, isPlayingValue, seekTimeValue, onSeek, holdAtTopMs, holdAtBottomMs, startOffset, endOffset, easing, resolveOffset]);
+
+  useEffect(() => () => {
+    if (syncingFrame.current) clearTimeout(syncingFrame.current);
+    syncingFrame.current = null;
+  }, []);
 
   const handlePlayPause = useCallback(() => {
     if (!enableTimeline) return;

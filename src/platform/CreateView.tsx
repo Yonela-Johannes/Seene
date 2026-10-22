@@ -5,7 +5,7 @@ import {
 } from "../core/platform";
 import { validateWebsiteUrl, type WebsiteInspection } from "../core";
 import type { ContentResponse } from "./api";
-import { PROJECTS_ROUTE, platformApi, studioHref, websiteStudioHref, type CompositionKind } from "./api";
+import { PROJECTS_ROUTE, importHref, platformApi, studioHref, websiteStudioHref, type CompositionKind } from "./api";
 import { useDebounced, useResource } from "./data";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { DirectoryPicker } from "./DirectoryPicker";
@@ -584,7 +584,8 @@ export function CreateView({
                 )}
                 {(!websiteInspection || (websiteInspection.sections.length === 0 && websiteInspection.interactiveElements.length === 0 && websiteInspection.pages.length <= 1)) && (
                   <Notice tone="info">
-                    No sections were discovered automatically. You can still create the walkthrough and add page, scroll and interaction steps in the Studio.
+                    No sections were discovered automatically. You can still create the walkthrough and add page, scroll and interaction steps in the
+                    Studio. If the site needs a more thorough pass, start again from <a className="underline" href={importHref()}>Start with a website URL</a>.
                   </Notice>
                 )}
               </div>

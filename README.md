@@ -19,7 +19,35 @@ It runs locally: no account, cloud service or subscription is required.
 - Automatic project connection for standard React + Vite roots and Next.js App Router or Pages Router projects.
 - Other React DOM renderers use the generated portable wrapper and require a manual mount. React Native without a DOM is not supported.
 
-## Getting started
+## Two ways to start
+
+Both paths open the same walkthrough model, Studio, preview and step editor.
+
+| | Start with a website URL | Integrate with a React application |
+| --- | --- | --- |
+| Install anything in the target site | No | Yes (`@thatg33k/seene`) |
+| Runs from | The Seene platform (`pnpm run dev`, then **Start with a website URL**) | Your project's own dev server (`npx seene open`) |
+| Discovery | The module's own headless browser reads the served DOM | Project scanner reads routes, sections and components |
+| Best for | Any live site, staging link or local dev server | React apps that need component-level scenes, camera, depth of field and MP4 capture |
+
+### Platform workflow (no package in the target site)
+
+1. Run `pnpm run dev` in this repository.
+2. Open the homepage and choose **Start with a website URL** (or go to `#/import`).
+3. Paste `https://example.com`, `https://example.com/features`, `http://localhost:3000` or any other `http(s)` URL.
+4. Seene loads the page in a local headless browser, then lists the sections, linked routes and interactive elements it actually found.
+5. Pick the targets, name the project, and choose **Create walkthrough**. The Studio opens at `#/websites/<url>`.
+6. Reorder or extend steps, preview, and save. The project (source URL + inspection + steps) is written to `<SEENE_HOME>/websites/<project>.json` (`SEENE_HOME` defaults to `~/.seene`) and reopens from **Studio → Website walkthroughs**.
+
+What the platform can and cannot do with a foreign site:
+
+- Inspection always runs in Seene's own browser, so `X-Frame-Options`, CSP, cross-origin rules and authentication do not block discovery.
+- The live preview embeds the site only when it permits framing. Otherwise the Studio shows the inspected snapshot and the discovered steps; scrubbing inside the live page needs a same-origin preview.
+- Sites behind a login, a bot wall or client-side rendering that never settles may produce few or no targets. Seene reports that instead of inventing pages; add scroll, wait and caption steps manually.
+- Requests to internal service hosts (`169.254.*`, `metadata.google.internal`, IPv6 link-local, `.internal`) are refused at input, in the HTTP client and in the browser route handler. URLs with credentials are rejected.
+- Video rendering is still the CLI's job (`npx seene export`). The platform saves and previews the same portable walkthrough JSON that the CLI consumes.
+
+## Getting started (React integration)
 
 Run these commands from the consuming application's package directory. Seene never starts or replaces your host development server.
 

@@ -34,11 +34,6 @@ export type WalkthroughStageProps = {
   className?: string;
 };
 
-/**
- * Renders the walkthrough stage. Scroll, highlights and captions are driven by the resolved
- * frame; interactions run when playback crosses their checkpoint, and the content is remounted
- * when playback seeks backwards so the application returns to a deterministic state.
- */
 export function WalkthroughStage({ definition, document, frame, children, onIssue, onDiagnostics, className }: WalkthroughStageProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [resetToken, setResetToken] = useState(0);
@@ -50,6 +45,9 @@ export function WalkthroughStage({ definition, document, frame, children, onIssu
   const nodeById = useMemo(() => new Map(document.nodes.map(node => [node.id, node])), [document]);
   const stepIndex = useMemo(() => new Map(frame.steps.map(step => [step.nodeId, step.index])), [frame.steps]);
   const chainLength = useMemo(() => resolveWalkthroughChain(document).nodes.length, [document]);
+
+  const initialSearch = useRef<string | null>(null);
+  if (typeof window !== "undefined" && initialSearch.current === null) initialSearch.current = window.location.search;
 
   const runInteractions = useCallback(
     (completed: string[]) => {
@@ -81,6 +79,8 @@ export function WalkthroughStage({ definition, document, frame, children, onIssu
     [nodeById],
   );
 
+  // Everything below mutates the page directly. It is done in a layout effect so the position is
+  // applied in the same frame the time was set, including deterministic capture seeks.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
@@ -99,14 +99,30 @@ export function WalkthroughStage({ definition, document, frame, children, onIssu
         return;
       }
     }
+    if (frame.checkpointIndex === 0 && previousCheckpoint.current > 0 && typeof window !== "undefined") {
+      const search = initialSearch.current ?? "";
+      if (window.location.search !== search) window.history.replaceState(window.history.state, "", window.location.pathname + search + window.location.hash);
+    }
     previousCheckpoint.current = frame.checkpointIndex;
+    const isLive = (nodeId: string) => {
+      const index = stepIndex.get(nodeId);
+      if (index === undefined) return true;
+      if (frame.checkpointIndex === 0) return true;
+      return Math.abs(index - frame.checkpointIndex) <= 1 || frame.activeNodeId === nodeId;
+    };
 
     if (frame.scroll) {
       const anchors = measureWalkthroughAnchors(scroller, document);
       const node = nodeById.get(frame.scroll.nodeId);
       const align = node?.scroll?.align ?? "start";
       const offsetPx = node?.scroll?.offsetPx ?? 0;
-      applyWalkthroughScroll(scroller, resolveWalkthroughScrollTop(anchors, frame.scroll.anchorIndex, scroller, align, offsetPx));
+      const unresolved = anchors.find(anchor => !anchor.element);
+      const result = applyWalkthroughScroll(scroller, resolveWalkthroughScrollTop(anchors, frame.scroll.anchorIndex, scroller, align, offsetPx));
+      if (!result.ok && node?.action?.required !== false) {
+        issuesRef.current?.(`"${node?.title ?? "Scroll"}" could not scroll the page: ${result.message ?? "unknown error"}`);
+      } else if (unresolved && node?.action?.required !== false && isLive(frame.scroll.nodeId)) {
+        issuesRef.current?.(`"${unresolved.key}" is not on the page yet. Steps that depend on it may not reach their section.`);
+      }
     }
     applyWalkthroughHighlights(scroller, frame);
     runInteractions(frame.completedClickNodeIds);

@@ -61,12 +61,21 @@ describe("WebsiteWalkthrough Phase 1 Functionality", () => {
 
   it("maps a timeline seek to the measured position of rendered sections", async () => {
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("website-walkthrough-section") ? 600 : 0;
+      return this.classList.contains("website-walkthrough-viewport") || this.getAttribute("data-section-id") ? 600 : 0;
     });
     vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
       return this.getAttribute("data-section-id") === "section-2" ? 600 : 0;
     });
-
+    // Geometry as a browser reports it: 600px sections stacked in a 600px viewport, with the
+    // container's own scroll position already subtracted from every child rect.
+    vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLDivElement) {
+      const viewport = this.classList.contains("website-walkthrough-viewport");
+      if (viewport) return { top: 0, left: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON() {} } as DOMRect;
+      const sectionId = this.getAttribute("data-section-id");
+      const offset = sectionId === "section-2" ? 600 : 0;
+      const top = offset - Number((this.closest(".website-walkthrough-viewport") as HTMLElement | null)?.dataset.testScrollTop ?? 0);
+      return { top, left: 0, right: 800, bottom: top + 600, width: 800, height: this.classList.contains("website-walkthrough-section") ? 600 : 0, x: 0, y: top, toJSON() {} } as DOMRect;
+    });
     const { container } = render(
       <WebsiteWalkthrough
         sections={[
@@ -80,7 +89,25 @@ describe("WebsiteWalkthrough Phase 1 Functionality", () => {
     );
 
     const viewport = container.querySelector(".website-walkthrough-viewport") as HTMLElement;
+    // jsdom computes no layout, so the scroll box is declared explicitly: the same geometry the
+    // browser would report for two 600px sections inside a viewport that scrolls.
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 1800 });
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 600 });
+    let scrollTop = 0;
+    Object.defineProperty(viewport, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = Math.max(0, Math.min(1200, value));
+        viewport.dataset.testScrollTop = String(scrollTop);
+      },
+    });
+    // Section 2 owns the 2000-4000ms span. At its start the timeline's position is 600px (its
+    // own top); at 3000ms it is halfway into the section, 900px. The old measurement added the
+    // container's scrollTop to rects that had already been shifted by it, so every position came
+    // out at double distance.
     await waitFor(() => expect(viewport.scrollTop).toBe(900));
+    expect(viewport.scrollTop).toBeLessThan(1200);
   });
 
   it("maps scroll progress to start, midpoint and end positions for tall content", async () => {

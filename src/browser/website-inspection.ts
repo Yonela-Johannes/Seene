@@ -6,9 +6,7 @@ import {
   type WebsiteInspection,
 } from "../core";
 
-/** Subresource protocols a page may legitimately request. Navigation is restricted separately. */
 const ALLOWED_RESOURCE_PROTOCOLS = new Set(["http:", "https:", "data:", "blob:"]);
-/** The final inspected document itself must be a real web page. */
 const ALLOWED_PAGE_PROTOCOLS = new Set(["http:", "https:"]);
 
 async function launchBrowser(): Promise<import("playwright").Browser> {
@@ -37,12 +35,6 @@ type DomSnapshot = {
   pages: DomPage[];
   interactiveElements: DomElement[];
 };
-
-/**
- * Read the live DOM rather than re-parsing serialized HTML. This is the only way to derive
- * selectors that are unique on the page (nth-of-type paths), so a generated step targets the
- * section it was discovered from instead of the first element with the same tag name.
- */
 async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot> {
   return page.evaluate((): DomSnapshot => {
     const slugify = (text: string): string =>
@@ -52,26 +44,46 @@ async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot>
       if (css && typeof css.escape === "function") return css.escape(value);
       return value.replace(/[^a-zA-Z0-9_-]/g, character => `\\${character}`);
     };
-    const selectorFor = (element: HTMLElement): string => {
-      if (element.id) return `#${escapeIdent(element.id)}`;
-      const parts: string[] = [];
-      let current: HTMLElement | null = element;
-      while (current && current !== document.documentElement) {
-        if (current.id) {
-          parts.unshift(`#${escapeIdent(current.id)}`);
-          break;
-        }
-        let part = current.tagName.toLowerCase();
-        const parent: HTMLElement | null = current.parentElement;
-        if (parent) {
-          const sameTag = Array.from(parent.children).filter(child => child.tagName === current!.tagName) as HTMLElement[];
-          if (sameTag.length > 1) part += `:nth-of-type(${sameTag.indexOf(current) + 1})`;
-        }
-        parts.unshift(part);
-        if (current === document.body) break;
-        current = parent;
+    const unique = (selector: string, element: HTMLElement): boolean => {
+      try {
+        const found = document.querySelectorAll(selector);
+        return found.length === 1 && found[0] === element;
+      } catch {
+        return false;
       }
-      return parts.join(" > ");
+    };
+    const isStableId = (id: string): boolean => id.length <= 40 && !/[0-9a-f]{8,}|\d{4,}/i.test(id);
+    const selectorFor = (element: HTMLElement): string => {
+      if (element.id && isStableId(element.id)) {
+        const byId = `#${escapeIdent(element.id)}`;
+        if (unique(byId, element)) return byId;
+      }
+      const path = (stops: number): string => {
+        const parts: string[] = [];
+        let current: HTMLElement | null = element;
+        for (let depth = 0; current && current !== document.documentElement; depth += 1) {
+          if (depth >= stops) break;
+          if (current.id && isStableId(current.id)) {
+            const byId = `#${escapeIdent(current.id)}`;
+            if (unique(byId, current)) { parts.unshift(byId); break; }
+          }
+          let part = current.tagName.toLowerCase();
+          const parent: HTMLElement | null = current.parentElement;
+          if (parent) {
+            const sameTag = Array.from(parent.children).filter(child => child.tagName === current!.tagName);
+            if (sameTag.length > 1) part += `:nth-of-type(${sameTag.indexOf(current) + 1})`;
+          }
+          parts.unshift(part);
+          current = parent;
+        }
+        return parts.join(" > ");
+      };
+      for (const stops of [3, 6, 12, 40]) {
+        const candidate = path(stops);
+        if (candidate && unique(candidate, element)) return candidate;
+        if (stops >= 40) return candidate;
+      }
+      return path(40);
     };
     const visible = (element: HTMLElement): boolean =>
       element.getClientRects().length > 0 && !element.closest("[hidden], nav, footer");
@@ -88,9 +100,6 @@ async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot>
         : element.querySelector<HTMLElement>("h1, h2, h3");
       return heading?.textContent?.trim() || undefined;
     };
-
-    // Prefer real page landmarks. Drop ancestors that merely contain another landmark so the
-    // same visual section is not discovered twice (for example <main> around several <section>s).
     const candidates = Array.from(
       document.querySelectorAll<HTMLElement>("[data-section-id], [data-seene-section], section, article, main, header"),
     ).filter(element => visible(element) && element !== document.body);
@@ -122,7 +131,12 @@ async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot>
         .forEach(addSection);
     }
 
-    const pages: DomPage[] = [{ url: location.href, title: "Home", path: location.pathname || "/" }];
+    const entryPage: DomPage = { url: location.href, title: "Home", path: location.pathname || "/" };
+    if (location.pathname && location.pathname !== "/") {
+      const heading = document.querySelector<HTMLElement>("h1")?.textContent?.trim();
+      entryPage.title = heading ? (heading.length > 80 ? `${heading.slice(0, 80)}…` : heading) : location.pathname;
+    }
+    const pages: DomPage[] = [entryPage];
     const seenPages = new Set<string>([location.href]);
     for (const anchor of Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
       if (pages.length >= 10) break;
@@ -197,8 +211,7 @@ export async function inspectWithBrowser(url: string): Promise<WebsiteInspection
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    // Block internal services and non-web protocols for every request in the page, including
-    // redirects, subresources and client-side navigation.
+
     await page.route("**/*", route => {
       const request = route.request();
       try {
