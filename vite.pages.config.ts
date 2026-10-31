@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
 export default defineConfig(() => ({
-  base: process.env.SEENE_PAGES_BASE ?? "/Seene/seene/",
+  base: process.env.SEENE_PAGES_BASE ?? "/Seene/",
   resolve: {
     alias: {
       "@thatg33k/seene/preview": path.resolve(process.cwd(), "src/preview/index.tsx"),

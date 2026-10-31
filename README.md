@@ -2,13 +2,13 @@
 
 [![npm](https://img.shields.io/npm/v/@thatg33k/seene)](https://www.npmjs.com/package/@thatg33k/seene)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Pages](https://img.shields.io/badge/site-yonela--johannes.github.io%2FSeene%2Fseene-5b8cff)](https://yonela-johannes.github.io/Seene/seene/)
+[![Pages](https://img.shields.io/badge/site-yonela--johannes.github.io%2FSeene-5b8cff)](https://yonela-johannes.github.io/Seene/)
 
 **Seene** is a cinematic scene studio for existing React DOM interfaces. It presents your components with camera perspective, depth of field, keyframed motion and local video export while leaving your framework, routes, providers, components and styles in place.
 
 It runs locally: no account, cloud service or subscription is required.
 
-- **Homepage:** <https://yonela-johannes.github.io/Seene/seene/>
+- **Homepage:** <https://yonela-johannes.github.io/Seene/>
 - **Package:** [`@thatg33k/seene`](https://www.npmjs.com/package/@thatg33k/seene)
 - **Repository:** <https://github.com/Yonela-Johannes/Seene>
 
@@ -224,7 +224,7 @@ pnpm dev
 
 Build the package and CLI locally with `pnpm build`. Build the static landing page locally with `pnpm build:pages` (output: `dist-pages/`). Neither command publishes or deploys anything.
 
-The public site is published by `.github/workflows/pages.yml` at <https://yonela-johannes.github.io/Seene/seene/>. GitHub Pages serves the repository site under `/Seene/`; the site itself lives under the `/seene/` path, so `vite.pages.config.ts` uses `/Seene/seene/` as its base and the workflow sets `SEENE_PAGES_BASE` explicitly. Every link on the site, in the README and in the npm metadata uses that same `/seene/` URL.
+The public site is published by `.github/workflows/pages.yml` at <https://yonela-johannes.github.io/Seene/>. GitHub Pages serves the repository site under `/Seene/`, so `vite.pages.config.ts` uses `/Seene/` as its base and the workflow sets `SEENE_PAGES_BASE` explicitly. Every link on the site, in the README and in the npm metadata uses that same `/Seene/` URL.
 
 ## Project credits
 

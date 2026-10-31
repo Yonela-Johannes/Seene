@@ -349,7 +349,7 @@ export function WalkthroughInspector({
 
           {node.type === "caption" ? (
             <Section title="Caption">
-              <TextField label="Text" value={node.caption?.text ?? ""} onChange={value => onUpdateNode({ caption: { text: value || node.title, position: node.caption?.position ?? "bottom" } })} />
+              <TextField label="Text" value={node.caption?.text ?? ""} onChange={value => onUpdateNode({ caption: { text: value, position: node.caption?.position ?? "bottom" } })} />
               <SelectField label="Position" value={node.caption?.position ?? "bottom"} options={["top", "center", "bottom"] as const} onChange={value => onUpdateNode({ caption: { text: node.caption?.text ?? node.title, position: value } })} />
             </Section>
           ) : null}

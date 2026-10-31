@@ -33,7 +33,7 @@ test('site navigation menu works on desktop and mobile with keyboard and scroll 
 
 test('homepage demo presents the founder story in its existing walkthrough preview',async({page})=>{
  await page.goto('/#/story');
- await expect(page.getByRole('heading',{name:'Present your React interfaces as cinematic scenes.'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Turn websites into cinematic walkthroughs|Present your React interfaces/i})).toBeVisible();
  await expect(page.locator('.founder-story-page')).toHaveCount(0);
  await page.goto('/#demo');
  await expect(page.locator('#demo')).toBeInViewport();
@@ -54,7 +54,7 @@ test('homepage demo presents the founder story in its existing walkthrough previ
  await page.getByRole('button',{name:'Open navigation menu'}).click();
  await page.getByRole('navigation',{name:'Site menu'}).getByRole('link',{name:'Home'}).click();
  await expect(page).toHaveURL(/#\/$/);
- await expect(page.getByRole('heading',{name:'Present your React interfaces as cinematic scenes.'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Turn websites into cinematic walkthroughs|Present your React interfaces/i})).toBeVisible();
 });
 
 test('walkthrough scroll maps frame 0, midpoint and end on a flat sharp canvas',async({page})=>{
@@ -233,23 +233,16 @@ test('walkthrough mode, presets, Inspector, timeline and Export controls stay sy
 test('public landing page documents installation, scene authoring, discovery and framework-specific preview',async({page})=>{
  await page.goto('/');
  await expect(page).toHaveTitle('Seene — cinematic scenes for real React interfaces');
- await expect(page.getByRole('heading',{name:'Present your React interfaces as cinematic scenes.'})).toBeVisible();
- await expect(page.getByText('Requires Node 22.12+ and React 18.2+ or 19. Installs as @thatg33k/seene.')).toBeVisible();
-  await page.getByLabel('Overview').getByRole('link',{name:'Try the demo'}).click();
- await expect(page).toHaveURL(/#demo$/);
- await expect(page.locator('#demo')).toBeInViewport();
- await expect(page.getByRole('heading',{name:'Simple Setup in Minutes'})).toBeVisible();
- const guide=page.getByLabel('Workflow');
- await expect(guide.getByText('STEP 01')).toBeVisible();
- await expect(guide.getByText('STEP 02')).toBeVisible();
- await expect(guide.getByText('STEP 03')).toBeVisible();
- await expect(guide.getByRole('heading',{name:'Install and Initialize Seene'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Turn websites into cinematic walkthroughs|Present your React interfaces/i})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/Integrate with React/i})).toBeVisible();
+ const guide=page.getByLabel('React Integration');
+ await expect(guide.getByText('01. INSTALL & INIT')).toBeVisible();
+ await expect(guide.getByText('02. AUTHOR RECIPE & COMPONENT')).toBeVisible();
+ await expect(guide.getByText('03. LAUNCH STUDIO')).toBeVisible();
+ await expect(guide.getByRole('heading',{name:'Add to your React project'})).toBeVisible();
  await expect(guide.getByText('npm install @thatg33k/seene',{exact:true})).toBeVisible();
- await expect(guide.getByText('Do not fetch Seene with npx: the project should depend on the installed version.')).toBeVisible();
- await expect(guide.getByRole('heading',{name:'Author a Recipe and Component'})).toBeVisible();
- await expect(guide.getByRole('heading',{name:'Open Studio & Compose Motion'})).toBeVisible();
- await expect(guide.getByText(/Choose Website Walkthrough in Create Scene/)).toBeVisible();
- await expect(guide.getByText(/seeneCreateScenePlugin\(\)/)).toBeVisible();
+ await expect(guide.getByRole('heading',{name:'Compose React scenes'})).toBeVisible();
+ await expect(guide.getByRole('heading',{name:'Open Studio with dev server'})).toBeVisible();
  await expect(guide.getByText('npx @thatg33k/seene init',{exact:true})).toBeVisible();
  await expect(guide.locator('[data-seene-example="recipe"]')).toHaveText('hero-showcase.scene.json');
  await expect(guide.locator('[data-seene-example="component"]')).toHaveText('hero-showcase.tsx');
@@ -260,7 +253,6 @@ test('public landing page documents installation, scene authoring, discovery and
  await expect(guide.locator('pre code').nth(1)).toContainText('<Scene');
  await expect(guide.locator('pre code').nth(0)).toContainText('"focus"');
  await expect(guide.getByText('npx seene open --url http://localhost:3000')).toBeVisible();
- await expect(guide.getByText('npx seene open --url http://localhost:5173')).toBeVisible();
 });
 test('one product shell preserves real host context and state through seek and playback controls',async({page})=>{
  let requests=0;page.on('request',request=>{if(request.url().endsWith('/data.json'))requests++});

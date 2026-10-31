@@ -66,8 +66,11 @@ describe("walkthrough document model", () => {
     const missing = updateWalkthroughNode(document, "show-1", { target: undefined });
     expect(validateWalkthrough(missing.document).issues.some(issue => issue.path === "nodes.show-1.target")).toBe(true);
 
-    const caption = insertWalkthroughNode(document, createWalkthroughNode("caption", { id: "note" }), "start");
-    expect(validateWalkthrough(caption.document).issues.some(issue => issue.path === "nodes.note.caption")).toBe(true);
+    const validCaption = insertWalkthroughNode(document, createWalkthroughNode("caption", { id: "note" }), "start");
+    expect(validateWalkthrough(validCaption.document).issues.some(issue => issue.path === "nodes.note.caption")).toBe(false);
+
+    const invalidCaption = insertWalkthroughNode(document, createWalkthroughNode("caption", { id: "note-invalid", caption: undefined }), "start");
+    expect(validateWalkthrough(invalidCaption.document).issues.some(issue => issue.path === "nodes.note-invalid.caption")).toBe(true);
   });
 
   it("persists inside a scene recipe definition without breaking legacy scenes", () => {

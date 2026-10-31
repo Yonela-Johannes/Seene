@@ -129,8 +129,8 @@ ${studioTheme}
 .seene-inspector-row input,.seene-inspector-row select,.seene-inspector-row textarea{flex:1;min-width:0;background:#09090b;border:1px solid #27272a;border-radius:6px;padding:5px 8px;color:#fff;font:12px inherit;box-sizing:border-box}
 .seene-inspector-toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:#a1a1aa;cursor:pointer}
 .seene-inspector-actions{margin-top:4px}
-.seene-studio-modal{position:absolute;inset:0;z-index:20;background:#000000aa;display:flex;align-items:center;justify-content:center;padding:24px}
-.seene-studio-modal-panel{width:min(520px,100%);max-height:80%;overflow:auto;background:#141417;border:1px solid #27272a;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.seene-studio-modal{position:fixed;inset:0;z-index:20;background:#000000aa;display:flex;align-items:center;justify-content:center;padding:24px}
+.seene-studio-modal-panel{width:min(520px,100%);max-height:var(--seene-modal-max-height,80vh);overflow:auto;background:#141417;border:1px solid #27272a;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
 .seene-studio-search{background:#09090b;border:1px solid #27272a;border-radius:8px;padding:8px 12px;color:#fff}
 .seene-studio-browser{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .seene-studio-browser button{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:8px 10px;color:#e4e4e7;cursor:pointer}

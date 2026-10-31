@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const output = path.join(root, "dist-pages");
-const base = process.env.SEENE_PAGES_BASE ?? "/Seene/seene/";
-// User content without a trailing slash (`/Seene/seene`); the base itself always ends in `/`.
+const base = process.env.SEENE_PAGES_BASE ?? "/Seene/";
+// User content without a trailing slash (`/Seene`); the base itself always ends in `/`.
 const baseRoot = base.endsWith("/") ? base.slice(0, -1) : base;
 const origin = "https://pages.invalid";
 

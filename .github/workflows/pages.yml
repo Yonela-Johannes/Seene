@@ -37,7 +37,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build and verify the static landing page
         env:
-          SEENE_PAGES_BASE: /Seene/seene/
+          SEENE_PAGES_BASE: /Seene/
         run: pnpm run test:pages
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

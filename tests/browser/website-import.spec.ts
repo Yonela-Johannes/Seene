@@ -18,7 +18,7 @@ test("homepage CTA imports a website URL into the shared walkthrough Studio", as
   const site = "/tests/preview/walkthrough-fixture.html";
   await page.goto("/");
   await page.getByLabel("Website URL").first().fill(site);
-  await page.getByRole("button", { name: /Start with a website URL/ }).click();
+  await page.getByRole("button", { name: /Create walkthrough/i }).click();
 
   await expect(page).toHaveURL(/#\/import\?url=/);
   await expect(

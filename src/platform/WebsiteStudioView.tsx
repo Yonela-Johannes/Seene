@@ -45,6 +45,12 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+const modalInjectStyle = (): CSSProperties => ({
+  position: "fixed",
+  zIndex: 90,
+  "--seene-modal-max-height": "min(80vh, 720px)",
+} as CSSProperties);
+
 export function WebsiteStudioView({ url, initialScene }: { url: string; initialScene?: string }) {
   const resource = useResource(`website:${url}`, () => platformApi.website(url));
   const project = resource.data?.project;
@@ -268,6 +274,7 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
       setPreviewLimited(true);
       return;
     }
+    setPreviewLimited(false);
     const node = document.nodes.find(item => item.id === frame.activeNodeId);
     if (!node) return;
     if (highlighted.current) {
@@ -423,8 +430,8 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
               </div>
             ) : null}
             {currentStep ? (
-              <div className="seene-walkthrough-caption" data-position="bottom" role="note" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 18, zIndex: 2 }}>
-                {currentStep.title}
+              <div className="seene-walkthrough-caption" data-position={currentStep.caption?.position ?? "bottom"} role="note" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: (previewLimited && project.inspection.canIframe) || (!project.inspection.canIframe && project.inspection.fallbackReason) ? 68 : 18, zIndex: 2 }}>
+                {currentStep.caption?.text ?? currentStep.title}
               </div>
             ) : null}
           </div>
@@ -470,7 +477,7 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
       </div>
 
       {browserOpen ? (
-        <div className="seene-studio-modal" role="dialog" aria-modal="true" aria-label="Add website step">
+        <div className="seene-studio-modal" style={modalInjectStyle()} role="dialog" aria-modal="true" aria-label="Add website step">
           <div className="seene-studio-modal-panel">
             <header className="seene-studio-panel-head">
               <h2>Add a step</h2>
@@ -520,7 +527,7 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
       ) : null}
 
       {confirmRemove ? (
-        <div className="seene-studio-modal" role="dialog" aria-modal="true" aria-label="Remove step">
+        <div className="seene-studio-modal" style={modalInjectStyle()} role="dialog" aria-modal="true" aria-label="Remove step">
           <div className="seene-studio-modal-panel seene-studio-confirm">
             <h2>Remove “{getWalkthroughNode(document, confirmRemove)?.title}”?</h2>
             <p>This deletes the step. You can undo afterwards.</p>

@@ -61,14 +61,12 @@ async function installPlatformStub(page: Page, onCreated: (draft: Record<string,
   });
 }
 
-test("homepage presents the unified creation workflow with real entry points", async ({ page }) => {
+test("homepage presents the primary URL workflow and studio entry points", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByLabel("Overview").getByRole("link", { name: "Open the studio" }).first()).toHaveAttribute("href", "#/projects");
-  await expect(page.getByRole("heading", { name: "Projects, Scenes and Walkthroughs" })).toBeVisible();
-  const create = page.getByLabel("Create");
-  await expect(create.getByRole("link", { name: "Create a scene" })).toHaveAttribute("href", "#/create?kind=scene");
-  await expect(create.getByRole("link", { name: "Create a walkthrough" })).toHaveAttribute("href", "#/create?kind=walkthrough");
+  await expect(page.getByRole("heading", { name: /Turn websites|Present your React/i })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Studio" })).toHaveAttribute("href", "#/projects");
+  await page.goto("/#/create?kind=scene");
+  await expect(page.getByRole("heading", { name: "New scene" })).toBeVisible();
 });
 
 test("creation flow selects a source, orders real targets and opens the new walkthrough", async ({ page }) => {

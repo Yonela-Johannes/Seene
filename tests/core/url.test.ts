@@ -19,7 +19,7 @@ describe("validateWebsiteUrl", () => {
     expect(res2.isLocalhost).toBe(true);
   });
 
-  it("infers protocol when scheme is missing", () => {
+  it("infers protocol when scheme is missing and normalizes vercel.com typos to vercel.app", () => {
     const res1 = validateWebsiteUrl("example.com/products");
     expect(res1.valid).toBe(true);
     expect(res1.normalized).toBe("https://example.com/products");
@@ -27,6 +27,10 @@ describe("validateWebsiteUrl", () => {
     const res2 = validateWebsiteUrl("localhost:8080/app");
     expect(res2.valid).toBe(true);
     expect(res2.normalized).toBe("http://localhost:8080/app");
+
+    const res3 = validateWebsiteUrl("https://yonelajohannes.vercel.com");
+    expect(res3.valid).toBe(true);
+    expect(res3.normalized).toBe("https://yonelajohannes.vercel.app/");
   });
 
   it("rejects invalid and unsafe protocols", () => {

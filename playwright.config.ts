@@ -16,7 +16,7 @@ export default defineConfig({
     : {
         command: `npm run preview -- --config vite.test.config.ts --port ${process.env.SEENE_TEST_PORT ?? 4173} --strictPort`,
         url: baseURL,
-        reuseExistingServer: true,
+        reuseExistingServer: false,
         timeout: 30000,
       },
   projects: [

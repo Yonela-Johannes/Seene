@@ -221,7 +221,7 @@ function targetIssues(node: WalkthroughNode, path: string): SceneIssue[] {
       }
     }
   }
-  if (node.type === "caption" && !node.caption)
+  if (node.type === "caption" && (!node.caption || !node.caption.text || !node.caption.text.trim()))
     issues.push({ path: `${path}.caption`, message: "A caption node needs caption text." });
   return issues;
 }
@@ -384,7 +384,11 @@ export function createWalkthroughNode(
     ...(init.scroll === undefined ? {} : { scroll: init.scroll }),
     ...(init.highlight === undefined ? {} : { highlight: init.highlight }),
     ...(init.action === undefined ? {} : { action: init.action }),
-    ...(init.caption === undefined ? {} : { caption: init.caption }),
+    ...("caption" in init
+      ? init.caption !== undefined ? { caption: init.caption } : {}
+      : type === "caption"
+        ? { caption: { text: init.title?.trim() || fallback.title, position: "bottom" as const } }
+        : {}),
   };
 }
 

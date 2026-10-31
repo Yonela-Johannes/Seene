@@ -100,6 +100,20 @@ describe("website studio", () => {
     }, { timeout: 3000 });
   }, 15000);
 
+  it("renders the add-step dialog above the live preview instead of inside its stacking context", async () => {
+    installFetch();
+    render(<WebsiteStudioView url="https://example.com/" />);
+    await screen.findByLabelText("Walkthrough sequence");
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add website step" });
+    // An iframe always paints over an absolutely positioned sibling, so the host must be fixed and
+    // capped to the viewport; otherwise the close action can be both covered and off-screen.
+    expect(dialog.style.position).toBe("fixed");
+    expect(Number(dialog.style.zIndex)).toBeGreaterThan(20);
+    expect(dialog.style.getPropertyValue("--seene-modal-max-height")).toContain("vh");
+  });
+
   it("shows the inspection snapshot when a site blocks iframes and says why", async () => {
     const blocked: WebsiteProject = {
       ...project(),

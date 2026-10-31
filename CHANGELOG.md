@@ -1,7 +1,7 @@
 # Changelog
 ## Unreleased
 - Repository moved to <https://github.com/Yonela-Johannes/Seene>; the published site is
-  <https://yonela-johannes.github.io/Seene/seene/>. Every generated link, badge, canonical URL,
+  <https://yonela-johannes.github.io/Seene/>. Every generated link, badge, canonical URL,
   npm `repository`/`homepage`/`bugs` field and the GitHub Pages base now point at the new home.
 - Studio: a scene framed inside a fit-to-viewport pane is no longer pushed out of frame or blurred
   by default (the camera matrix used to rotate about the pane origin and inherit the overflowing

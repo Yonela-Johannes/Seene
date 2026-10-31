@@ -91,6 +91,10 @@ export function validateWebsiteUrl(input: string): UrlValidationResult {
       return { valid: false, url: raw, error: "Use localhost or 127.0.0.1 instead of 0.0.0.0." };
     }
 
+    if (parsed.hostname.toLowerCase().endsWith(".vercel.com")) {
+      parsed.hostname = parsed.hostname.slice(0, -11) + ".vercel.app";
+    }
+
     const isLocal = isLocalhostHostname(parsed.hostname);
     const normalized = parsed.href;
 
