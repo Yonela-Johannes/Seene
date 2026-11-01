@@ -189,7 +189,7 @@ export function LandingView() {
 
           {/* Secondary Action Link & Demo Link */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm">
-            <a href="#install" aria-label="Experience Seene" className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[var(--seene-text-muted)] hover:text-[var(--seene-text)] transition-colors">
+            <a href="#install" aria-label="Integrate Seene with React" className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[var(--seene-text-muted)] hover:text-[var(--seene-text)] transition-colors">
               <span>Secondary workflow:</span>
               <span className="text-[var(--seene-accent)] underline underline-offset-4">Integrate with React →</span>
             </a>
@@ -199,7 +199,7 @@ export function LandingView() {
           </div>
 
           {/* Interactive Demonstration */}
-          <div id="demo" className="mt-12">
+          <div className="mt-12">
             <InteractiveDemoCard />
           </div>
         </div>

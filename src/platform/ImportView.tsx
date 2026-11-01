@@ -41,12 +41,17 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const startedFor = useRef<string | undefined>(undefined);
+  const inspectionRequest = useRef(0);
+  const titleCustomized = useRef(false);
 
   const inspect = async (raw: string) => {
+    const requestId = ++inspectionRequest.current;
     const validation = validateWebsiteUrl(raw);
     if (!validation.valid) {
-      setError(validation.error ?? "Enter a website URL.");
-      setPhase("input");
+      if (requestId === inspectionRequest.current) {
+        setError(validation.error ?? "Enter a website URL.");
+        setPhase("input");
+      }
       return;
     }
     setError("");
@@ -55,26 +60,45 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
     setPhase("inspecting");
     try {
       const result = await platformApi.inspectWebsiteUrl(validation.normalized!, { browser: true });
+      if (requestId !== inspectionRequest.current) return;
       setUrl(result.url);
       setInspection(result);
-      if (!title.trim()) setTitle(result.title || sanitizeUrlForDisplay(result.url));
+      if (!titleCustomized.current) setTitle(result.title || sanitizeUrlForDisplay(result.url));
       // Preselect the entry page plus the first few sections: the common walkthrough is "open the
       // page, show the hero, scroll through the rest".
       setSelected(new Set(selectionsFrom(result).filter((item, index) => item.kind === "page" ? index === 0 : item.kind === "section").slice(0, 5).map(item => item.key)));
       setPhase("review");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The website could not be inspected.");
-      setPhase("input");
+      if (requestId === inspectionRequest.current) {
+        setError(failure instanceof Error ? failure.message : "The website could not be inspected.");
+        setPhase("input");
+      }
     }
   };
 
   useEffect(() => {
-    if (!initialUrl || startedFor.current === initialUrl) return;
+    if (!initialUrl) {
+      startedFor.current = undefined;
+      inspectionRequest.current += 1;
+      titleCustomized.current = false;
+      setUrl("");
+      setTitle("");
+      setInspection(undefined);
+      setSelected(new Set());
+      setError("");
+      setPhase("input");
+      return;
+    }
+    if (startedFor.current === initialUrl) return;
     startedFor.current = initialUrl;
     setUrl(initialUrl);
     void inspect(initialUrl);
     // `inspect` is intentionally not a dependency: it only needs the URL that started the pass.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      inspectionRequest.current += 1;
+      startedFor.current = undefined;
+    };
   }, [initialUrl]);
 
   const start = async () => {
@@ -120,6 +144,7 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
       <Panel title="Website" description="Public URLs, staging links and local development servers (for example http://localhost:3000) are supported.">
         <form
           className="flex flex-col gap-2 sm:flex-row"
+          aria-busy={phase === "inspecting" || phase === "importing"}
           onSubmit={event => {
             event.preventDefault();
             void inspect(url);
@@ -130,7 +155,18 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
             id="import-url"
             className={fieldClass}
             value={url}
-            onChange={event => setUrl(event.target.value)}
+            onChange={event => {
+              const nextUrl = event.target.value;
+              setUrl(nextUrl);
+              if (inspection && nextUrl.trim() !== inspection.url) {
+                inspectionRequest.current += 1;
+                setInspection(undefined);
+                setSelected(new Set());
+                setError("");
+                setPhase("input");
+                if (!titleCustomized.current) setTitle("");
+              }
+            }}
             placeholder="https://example.com or http://localhost:3000"
             spellCheck={false}
             autoComplete="off"
@@ -196,10 +232,11 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
                         const active = selected.has(item.key);
                         return (
                           <li key={item.key}>
-                            <label className={`flex cursor-pointer items-start gap-3 rounded-sm border px-3 py-2 ${active ? "border-[var(--seene-accent)] bg-[var(--seene-accent-soft)]" : "border-transparent hover:bg-[var(--seene-surface-2)]"}`}>
+                            <label className={`flex items-start gap-3 rounded-sm border px-3 py-2 ${phase === "importing" ? "cursor-not-allowed opacity-60" : "cursor-pointer"} ${active ? "border-[var(--seene-accent)] bg-[var(--seene-accent-soft)]" : "border-transparent hover:bg-[var(--seene-surface-2)]"}`}>
                               <input
                                 type="checkbox"
                                 className="mt-1"
+                                disabled={phase === "importing"}
                                 checked={active}
                                 onChange={() => {
                                   setSelected(previous => {
@@ -229,7 +266,7 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
             <Panel title="Walkthrough" description="Saved with the source URL so you can reopen it later.">
               <label className="block space-y-1 text-sm">
                 <span className="text-[var(--seene-text-muted)]">Project title</span>
-                <input className={fieldClass} value={title} onChange={event => setTitle(event.target.value)} placeholder={inspection.title} />
+                <input className={fieldClass} value={title} disabled={phase === "importing"} onChange={event => { titleCustomized.current = true; setTitle(event.target.value); }} placeholder={inspection.title} />
               </label>
               <p className="mt-3 font-mono text-xs text-[var(--seene-text-muted)]">{selected.size} target{selected.size === 1 ? "" : "s"} selected</p>
               <button type="button" className={`${buttonPrimary} mt-4 w-full`} onClick={() => void start()} disabled={phase === "importing"}>

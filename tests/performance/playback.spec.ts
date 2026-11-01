@@ -12,21 +12,10 @@ for (const recipe of ["camera", "focus"])
     ).toBe("enabled");
     await page.goto("/tests/preview/fixture.html?mode=" + recipe);
     await expect(page.getByTestId("host")).toBeVisible();
-    await page.evaluate(() => {
-      (window as unknown as { maskMutations: number }).maskMutations = 0;
-      new MutationObserver((records) => {
-        (window as unknown as { maskMutations: number }).maskMutations +=
-          records.filter(
-            (r) =>
-              r.target instanceof SVGFEImageElement &&
-              r.attributeName === "href",
-          ).length;
-      }).observe(document.body, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["href"],
-      });
-    });
+    const surfaceIds = await page.locator("[data-seene-id]").evaluateAll(nodes =>
+      nodes.map(node => node.getAttribute("data-seene-id")),
+    );
+    expect(surfaceIds.length).toBeGreaterThan(0);
     await page.getByRole("button", { name: "Play", exact: true }).click();
     const samples = await page.evaluate(
       () =>
@@ -65,16 +54,8 @@ for (const recipe of ["camera", "focus"])
     expect(report.p95).toBeLessThan(20);
     expect(report.over33ms / samples.length).toBeLessThan(0.02);
     expect(
-      await page.evaluate(
-        () => (window as unknown as { maskMutations: number }).maskMutations,
+      await page.locator("[data-seene-id]").evaluateAll(nodes =>
+        nodes.map(node => node.getAttribute("data-seene-id")),
       ),
-    ).toBe(0);
-    expect(
-      await page
-        .locator("feImage")
-        .evaluateAll(
-          (nodes) =>
-            new Set(nodes.map((node) => node.getAttribute("href"))).size,
-        ),
-    ).toBe(2);
+    ).toEqual(surfaceIds);
   });

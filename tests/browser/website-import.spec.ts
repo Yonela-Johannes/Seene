@@ -15,8 +15,8 @@ test("homepage CTA imports a website URL into the shared walkthrough Studio", as
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
-  const site = "/tests/preview/walkthrough-fixture.html";
   await page.goto("/");
+  const site = new URL("/tests/preview/walkthrough-fixture.html", page.url()).href;
   await page.getByLabel("Website URL").first().fill(site);
   await page.getByRole("button", { name: /Create walkthrough/i }).click();
 
@@ -67,4 +67,19 @@ test("client-side protocols are refused before any request is made", async ({
   await page.getByLabel("Website URL").fill("javascript:alert(1)");
   await page.getByRole("button", { name: "Inspect website" }).click();
   await expect(page.getByRole("alert")).toContainText(/Protocol/i);
+});
+
+test("the live URL entry page stays usable at mobile and tablet widths", async ({
+  page,
+}) => {
+  for (const width of [390, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/import");
+    await expect(
+      page.getByRole("heading", { name: "Start with a website URL" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Website URL")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Inspect website" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
 });

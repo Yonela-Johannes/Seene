@@ -185,9 +185,13 @@ body {
   display: flex; flex-direction: column; gap: 2px;
   padding: 0.5rem 0.625rem; border-radius: 0.25rem;
   color: var(--seene-text); text-decoration: none; font-size: 0.875rem;
+  transition: background 0.15s var(--seene-ease-out), color 0.15s var(--seene-ease-out);
 }
-.seene-dropdown a:hover { background: color-mix(in srgb, var(--seene-offgray-50) 80%, transparent); }
+.seene-dropdown a:hover, .seene-dropdown a:focus-visible { background: color-mix(in srgb, var(--seene-offgray-50) 80%, transparent); }
+.seene-dropdown a:focus-visible { outline: 2px solid var(--seene-accent); outline-offset: -2px; }
 .seene-dropdown small { color: var(--seene-text-muted); font-size: 0.75rem; }
+.seene-nav-item { transition: background 0.15s var(--seene-ease-out), color 0.15s var(--seene-ease-out), border-color 0.15s var(--seene-ease-out); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--seene-accent); }
 @keyframes seene-hero-rise { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes seene-hero-drop { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: translateY(0); } }
 .seene-hero-rise { animation: seene-hero-rise 0.9s var(--seene-ease-out) both; }
@@ -418,5 +422,4 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .seene-demo-card, .seene-demo-blur { transition: none; }
 }
-
 
