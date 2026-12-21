@@ -9,6 +9,10 @@ type Selection = { key: string; kind: SelectionKind; id: string; label: string; 
 
 type ImportTarget = NonNullable<Parameters<typeof platformApi.importWebsite>[0]["targets"]>[number];
 
+// The GitHub Pages build is static: there is no platform server to inspect or save websites.
+const staticDeploy = (): boolean => import.meta.env.MODE === "pages";
+const STATIC_DEPLOY_MESSAGE = "Website inspection runs on the local Seene platform server. This public preview site is static, so start Seene with npm run dev and use the URL form from the local server.";
+
 function targetFor(item: Selection): ImportTarget[] {
   if (item.kind === "page" && item.url) return [{ kind: "page", url: item.url, title: item.label }];
   if (item.kind === "element" && item.selector) {
@@ -46,6 +50,11 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
 
   const inspect = async (raw: string) => {
     const requestId = ++inspectionRequest.current;
+    if (staticDeploy()) {
+      setError(STATIC_DEPLOY_MESSAGE);
+      setPhase("input");
+      return;
+    }
     const validation = validateWebsiteUrl(raw);
     if (!validation.valid) {
       if (requestId === inspectionRequest.current) {
@@ -92,7 +101,8 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
     if (startedFor.current === initialUrl) return;
     startedFor.current = initialUrl;
     setUrl(initialUrl);
-    void inspect(initialUrl);
+    if (!staticDeploy()) void inspect(initialUrl);
+    else setPhase("input");
     // `inspect` is intentionally not a dependency: it only needs the URL that started the pass.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => {
@@ -140,6 +150,10 @@ export function ImportView({ initialUrl }: { initialUrl?: string }) {
           the same walkthrough Studio. Nothing is installed in the target site.
         </p>
       </header>
+
+      {staticDeploy() ? (
+        <Notice tone="info">{STATIC_DEPLOY_MESSAGE}</Notice>
+      ) : null}
 
       <Panel title="Website" description="Public URLs, staging links and local development servers (for example http://localhost:3000) are supported.">
         <form

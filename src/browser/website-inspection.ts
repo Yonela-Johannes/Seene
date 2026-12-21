@@ -34,7 +34,8 @@ function splashVisible(): boolean {
   return false;
 }
 
-type DomSection = { id: string; label: string; tagName?: string; selector?: string; heading?: string };
+type DomBounds = { x: number; y: number; width: number; height: number };
+type DomSection = { id: string; label: string; tagName?: string; selector?: string; heading?: string; bounds?: DomBounds };
 type DomPage = { url: string; title: string; path: string };
 type DomElement = {
   id: string;
@@ -43,6 +44,7 @@ type DomElement = {
   selector: string;
   href?: string;
   text?: string;
+  bounds?: DomBounds;
 };
 type DomSnapshot = {
   title: string;
@@ -103,6 +105,20 @@ async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot>
         if (stops >= 40) return candidate;
       }
       return path(40);
+    };
+
+    // Document-relative coordinates let the Studio scroll and outline the same target in a
+    // full-page snapshot when the live site cannot be scripted from its iframe.
+    const boundsOf = (element: HTMLElement): DomBounds => {
+      const rect = element.getBoundingClientRect();
+      const x = rect.left + window.scrollX;
+      const y = rect.top + window.scrollY;
+      return {
+        x: Math.max(0, Number.isFinite(x) ? x : 0),
+        y: Math.max(0, Number.isFinite(y) ? y : 0),
+        width: Math.max(0, Number.isFinite(rect.width) ? rect.width : 0),
+        height: Math.max(0, Number.isFinite(rect.height) ? rect.height : 0),
+      };
     };
 
     // `display:none` ancestors and zero-size boxes are not content. Ignore `visibility`/opacity so
@@ -215,6 +231,7 @@ async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot>
         tagName: element.tagName.toLowerCase(),
         selector,
         ...(heading ? { heading: clip(heading, LONG_LABEL) } : {}),
+        bounds: boundsOf(element),
       });
     };
 
@@ -291,6 +308,7 @@ async function inspectDom(page: import("playwright").Page): Promise<DomSnapshot>
         selector,
         ...(kind === "link" ? { href: (element as HTMLAnchorElement).href } : {}),
         text,
+        bounds: boundsOf(element),
       });
     }
 
@@ -344,10 +362,32 @@ export async function inspectWithBrowser(url: string): Promise<WebsiteInspection
     await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => undefined);
     await page.waitForFunction(splashVisible, undefined, { timeout: 6_000, polling: 250 }).catch(() => undefined);
     await page.waitForTimeout(250);
+    // Geometry is always measured from the top of the document, matching the full-page snapshot.
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
     const html = await page.content();
     const dom = await inspectDom(page);
-    const preview = await page.screenshot({ type: "jpeg", quality: 72, animations: "disabled" }).catch(() => undefined);
-    const scrollHeight = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0)).catch(() => undefined);
+    const layout = await page.evaluate(() => ({
+      width: Math.max(1, window.innerWidth || document.documentElement.clientWidth || 0),
+      height: Math.max(
+        1,
+        document.documentElement.scrollHeight || 0,
+        document.body?.scrollHeight || 0,
+        window.innerHeight || 0,
+      ),
+    })).catch(() => undefined);
+    const scrollHeight = layout?.height;
+    // Full-page snapshots back cross-origin previews when the local proxy cannot render the page.
+    // Keep trying lower JPEG qualities until the data URL fits the project schema's size limit.
+    const MAX_PREVIEW_URL_LENGTH = 3_950_000;
+    let preview: Buffer | undefined;
+    for (const quality of [62, 48, 34, 22]) {
+      const shot = await page.screenshot({ type: "jpeg", quality, fullPage: true, animations: "disabled", timeout: 15_000 }).catch(() => undefined);
+      if (!shot) break;
+      if (Math.ceil(shot.length / 3) * 4 + 32 <= MAX_PREVIEW_URL_LENGTH) {
+        preview = shot;
+        break;
+      }
+    }
     const inspection = inspectWebsiteHtml(parsedFinal.href, html, response ? response.headers() : undefined);
     return WebsiteInspectionSchema.parse({
       ...inspection,
@@ -359,6 +399,7 @@ export async function inspectWithBrowser(url: string): Promise<WebsiteInspection
       interactiveElements: dom.interactiveElements.length > 0 ? dom.interactiveElements : inspection.interactiveElements,
       inspectedWith: "browser",
       ...(preview ? { previewImage: `data:image/jpeg;base64,${preview.toString("base64")}` } : {}),
+      ...(preview && layout ? { previewSize: layout } : {}),
       ...(scrollHeight !== undefined ? { scrollHeight } : {}),
     });
   } finally {

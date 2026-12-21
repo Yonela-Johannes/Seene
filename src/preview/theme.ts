@@ -100,6 +100,11 @@ ${studioTheme}
 .seene-studio-main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .seene-studio-viewport{position:relative;flex:1;min-height:0;overflow:hidden;isolation:isolate;background:var(--seene-scene-backdrop,#000)}
 .seene-studio-viewport .seene-canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--seene-scene-backdrop,#000)}
+.seene-snapshot-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;background:#fff;overscroll-behavior:contain}
+.seene-snapshot-stage{position:relative;width:100%;min-height:100%}
+.seene-snapshot-stage img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.seene-snapshot-highlight{position:absolute;box-sizing:border-box;border-radius:4px;outline:3px solid #7c9cff;outline-offset:8px;pointer-events:none;transition:outline-color .2s,left .15s,top .15s,width .15s,height .15s}
+.seene-preview-notice{position:absolute;left:12px;right:12px;bottom:12px;border:1px solid #3f1d1d;border-radius:10px;z-index:3}
 .seene-walkthrough-stage{position:relative;width:100%;height:100%}
 .seene-walkthrough-scroll{position:relative;width:100%;height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scroll-behavior:auto}
 .seene-walkthrough-caption{position:absolute;left:50%;transform:translateX(-50%);max-width:min(560px,80%);background:#0b0b0dcc;border:1px solid #ffffff26;border-radius:14px;padding:10px 16px;color:#fff;text-align:center;pointer-events:none;z-index:5}

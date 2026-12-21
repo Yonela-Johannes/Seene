@@ -158,6 +158,9 @@ body {
   text-align: center;
   letter-spacing: -0.01em;
 }
+/* Tailwind utilities sit in a cascade layer, so an unlayered .seene-h2 rule above would
+ * otherwise win over text-left on page headings. */
+.seene-h2.text-left { text-align: left; }
 .seene-nav-item {
   display: inline-flex; align-items: center; gap: 0.25rem;
   height: 2rem; padding: 0 0.625rem;

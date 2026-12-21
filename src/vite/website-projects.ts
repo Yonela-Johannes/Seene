@@ -72,8 +72,15 @@ async function readLimited(response: Response): Promise<string> {
   return Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString("utf8");
 }
 
-async function fetchStatic(url: string): Promise<{ inspection: WebsiteInspection; finalUrl: string }> {
-  let current = url;
+export type WebsiteHtmlDocument = {
+  html: string;
+  finalUrl: string;
+  headers: Record<string, string>;
+};
+
+/** Fetch an inspectable HTML document with the same redirect and host checks used by inspection. */
+export async function fetchWebsiteHtmlDocument(url: string): Promise<WebsiteHtmlDocument> {
+  let current = assertInspectable(url);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), INSPECT_TIMEOUT_MS);
@@ -107,10 +114,15 @@ async function fetchStatic(url: string): Promise<{ inspection: WebsiteInspection
     }
     const finalUrl = assertInspectable(response.url || current);
     const html = await readLimited(response);
-    const inspection = inspectWebsiteHtml(finalUrl, html, headersObject(response.headers));
-    return { inspection, finalUrl };
+    return { html, finalUrl, headers: headersObject(response.headers) };
   }
   throw new WebsiteInspectError("The website redirected too many times.", "unreachable");
+}
+
+async function fetchStatic(url: string): Promise<{ inspection: WebsiteInspection; finalUrl: string }> {
+  const document = await fetchWebsiteHtmlDocument(url);
+  const inspection = inspectWebsiteHtml(document.finalUrl, document.html, document.headers);
+  return { inspection, finalUrl: document.finalUrl };
 }
 
 

@@ -24,6 +24,7 @@ import {
   WebsiteInspectError, inspectWebsiteUrl, readWebsiteProject, readWebsiteProjects,
   removeWebsiteProject, saveImportedWebsite, writeWebsiteProject,
 } from "./website-projects";
+import { buildWebsiteProxyPreview, websiteProxyHeaders } from "./website-proxy";
 import {
   PlatformFault, browseSourceDirectories, componentImportSpecifier, defaultProjectContainers, discoverApplicationContent, discoverLocalProjects, duplicateSceneSourcePair,
   inspectSource, invalidateApplicationScan, readSceneCatalog, removeSceneSourcePair, resolveProjectTarget, writeSceneSourcePair,
@@ -205,6 +206,14 @@ function createHandler(options: { platformRoot?: string }) {
             const input = parse<{ url: string; browser?: boolean }>(WebsiteInspectRequestSchema, await body(request));
             const inspection = await inspectWebsiteUrl(input.url, { ...(input.browser === undefined ? {} : { browser: input.browser }) });
             return void send(response, 200, { inspection });
+          }
+
+          if (route === "/websites/proxy" && request.method === "GET") {
+            const preview = await buildWebsiteProxyPreview(requestUrl.searchParams.get("url") ?? "");
+            for (const [name, value] of Object.entries(websiteProxyHeaders(preview.finalUrl))) response.setHeader(name, value);
+            response.statusCode = 200;
+            response.end(preview.html);
+            return;
           }
 
           if (route === "/websites/project") {

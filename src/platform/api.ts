@@ -22,12 +22,22 @@ export type WebsiteProjectsResponse = { projects: WebsiteProjectSummary[] };
 export type WebsiteProjectResponse = { project: WebsiteProject };
 export type WebsiteInspectResponse = { inspection: WebsiteInspection };
 
+/** Same-origin preview URL for the script-free local proxy of a cross-origin page. */
+export function websiteProxyUrl(targetUrl: string): string {
+  return `${PLATFORM_API_PREFIX}/websites/proxy?url=${encodeURIComponent(targetUrl)}`;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try { response = await fetch(url, init); }
   catch { throw new Error("The Seene platform server is not answering. Restart pnpm run dev and retry."); }
   const payload = await response.json().catch(() => undefined) as { error?: string } | undefined;
-  if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : `The platform request failed (${response.status}).`);
+  if (!response.ok) {
+    if (typeof payload?.error === "string") throw new Error(payload.error);
+    if (response.status === 404 || response.status === 405 || response.status === 501)
+      throw new Error("The Seene platform server is not available at this address. Website inspection runs locally: start it with npm run dev and open the app from the local server.");
+    throw new Error(`The platform request failed (${response.status}).`);
+  }
   return payload as T;
 }
 

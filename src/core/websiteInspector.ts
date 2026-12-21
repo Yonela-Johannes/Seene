@@ -1,12 +1,21 @@
 import { z } from "zod";
 import { isSameOriginRoute, validateWebsiteUrl } from "./url";
 
+export const InspectedBoundsSchema = z.strictObject({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().finite().nonnegative(),
+  height: z.number().finite().nonnegative(),
+});
+export type InspectedBounds = z.infer<typeof InspectedBoundsSchema>;
+
 export const InspectedSectionSchema = z.strictObject({
   id: z.string(),
   label: z.string(),
   tagName: z.string().optional(),
   selector: z.string().optional(),
   heading: z.string().optional(),
+  bounds: InspectedBoundsSchema.optional(),
 });
 export type InspectedSection = z.infer<typeof InspectedSectionSchema>;
 
@@ -17,6 +26,7 @@ export const InspectedElementSchema = z.strictObject({
   selector: z.string(),
   href: z.string().optional(),
   text: z.string().optional(),
+  bounds: InspectedBoundsSchema.optional(),
 });
 export type InspectedElement = z.infer<typeof InspectedElementSchema>;
 
@@ -45,6 +55,11 @@ export const WebsiteInspectionSchema = z.strictObject({
   canIframe: z.boolean().default(true),
   fallbackReason: z.string().optional(),
   previewImage: z.string().max(4_000_000).optional(),
+  /** CSS-pixel dimensions of the captured full-page preview image. */
+  previewSize: z.strictObject({
+    width: z.number().positive(),
+    height: z.number().positive(),
+  }).optional(),
   scrollHeight: z.number().nonnegative().optional(),
   inspectedWith: z.enum(["static", "browser"]).default("static"),
 });

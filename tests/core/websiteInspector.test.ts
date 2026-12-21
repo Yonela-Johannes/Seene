@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inspectWebsiteHtml } from "../../src/core/websiteInspector";
+import { WebsiteInspectionSchema, inspectWebsiteHtml } from "../../src/core/websiteInspector";
 
 describe("inspectWebsiteHtml", () => {
   it("extracts page title, description, headings, sections and links from HTML", () => {
@@ -60,5 +60,26 @@ describe("inspectWebsiteHtml", () => {
 
     expect(inspection.canIframe).toBe(false);
     expect(inspection.status).toBe("iframe-blocked");
+  });
+
+  it("accepts full-page preview size and document bounds, rejecting negative sizes", () => {
+    const inspection = WebsiteInspectionSchema.parse({
+      url: "https://example.com/",
+      title: "Example",
+      sections: [{ id: "hero", label: "Hero", selector: "#hero", bounds: { x: 0, y: 1200, width: 1440, height: 800 } }],
+      interactiveElements: [{ id: "cta", label: "Try", kind: "button", selector: ".cta", bounds: { x: 40, y: 1300, width: 120, height: 44 } }],
+      previewImage: "data:image/jpeg;base64,AAAA",
+      previewSize: { width: 1440, height: 4000 },
+      scrollHeight: 4000,
+      canIframe: true,
+    });
+
+    expect(inspection.sections[0]?.bounds).toEqual({ x: 0, y: 1200, width: 1440, height: 800 });
+    expect(inspection.previewSize).toEqual({ width: 1440, height: 4000 });
+    expect(() => WebsiteInspectionSchema.parse({
+      url: "https://example.com/",
+      title: "Example",
+      sections: [{ id: "hero", label: "Hero", bounds: { x: 0, y: 0, width: -1, height: 10 } }],
+    })).toThrow();
   });
 });

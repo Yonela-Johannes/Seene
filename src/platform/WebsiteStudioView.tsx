@@ -9,13 +9,18 @@ import {
   insertWalkthroughNode,
   moveWalkthroughNode,
   removeWalkthroughNode,
+  isLocalhostHostname,
   resolveWalkthroughFrame,
   updateWalkthroughNode,
   validateWalkthrough,
   walkthroughSchedule,
+  type InspectedBounds,
   type WalkthroughDocument,
   type WalkthroughNode,
   type WalkthroughNodeType,
+  type WalkthroughTarget,
+  type WebsiteInspection,
+  type WebsiteProject,
 } from "../core";
 import { previewTheme } from "../preview/theme";
 import { usePreviewSession } from "../preview/session";
@@ -24,8 +29,7 @@ import { WalkthroughInspector } from "../preview/WalkthroughInspector";
 import { WalkthroughTimeline } from "../preview/WalkthroughTimeline";
 import { measureElementTop } from "../preview/WebsiteWalkthrough";
 import { resolveInFrame, scrollContainerFor } from "../preview/walkthroughRuntime";
-import type { WebsiteProject } from "../core";
-import { importHref, platformApi, PROJECTS_ROUTE } from "./api";
+import { importHref, platformApi, PROJECTS_ROUTE, websiteProxyUrl } from "./api";
 import { useResource } from "./data";
 import { Notice } from "./ui";
 
@@ -44,6 +48,48 @@ function isHttpUrl(value: string): boolean {
     return false;
   }
 }
+
+/** Same-origin and local development pages stay on the direct live iframe path. */
+function isCrossOriginPage(pageUrl: string): boolean {
+  try {
+    const target = new URL(pageUrl);
+    if (target.origin === window.location.origin) return false;
+    return !isLocalhostHostname(target.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function samePageUrl(left: string, right: string): boolean {
+  try {
+    const a = new URL(left);
+    const b = new URL(right);
+    a.hash = "";
+    b.hash = "";
+    const pathA = a.pathname.replace(/\/+$/, "") || "/";
+    const pathB = b.pathname.replace(/\/+$/, "") || "/";
+    return a.origin === b.origin && pathA === pathB && a.search === b.search;
+  } catch {
+    return left === right;
+  }
+}
+
+function boundsForTarget(inspection: WebsiteInspection, target: WalkthroughTarget | undefined): InspectedBounds | undefined {
+  if (!target) return undefined;
+  if (target.sectionId) {
+    const section = inspection.sections.find(item => item.id === target.sectionId);
+    if (section?.bounds) return section.bounds;
+  }
+  if (target.selector) {
+    const section = inspection.sections.find(item => item.selector === target.selector);
+    if (section?.bounds) return section.bounds;
+    const element = inspection.interactiveElements.find(item => item.selector === target.selector);
+    if (element?.bounds) return element.bounds;
+  }
+  return undefined;
+}
+
+type PreviewMode = "live" | "proxy" | "snapshot" | "live-limited" | "unavailable";
 
 const modalInjectStyle = (): CSSProperties => ({
   position: "fixed",
@@ -89,10 +135,12 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [pageUrl, setPageUrl] = useState(project.url);
   const [iframeReady, setIframeReady] = useState(false);
-  const [previewLimited, setPreviewLimited] = useState(!project.inspection.canIframe);
+  const [previewLimited, setPreviewLimited] = useState(false);
+  const [proxyFailed, setProxyFailed] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const snapshotScrollerRef = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState({ undo: 0, redo: 0 });
   const viewportRef = useRef<HTMLDivElement>(null);
   const lastSaved = useRef(JSON.stringify(project.walkthrough));
@@ -127,6 +175,26 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
   const session = usePreviewSession(definitionInput, document);
   const frame = useMemo(() => (compiled ? resolveWalkthroughFrame(compiled, session.timeMs) : null), [compiled, session.timeMs]);
   const selected = useMemo(() => getWalkthroughNode(document, selectedId ?? ""), [document, selectedId]);
+  const activeNode = useMemo(
+    () => (frame ? document.nodes.find(node => node.id === frame.activeNodeId) : undefined),
+    [document.nodes, frame],
+  );
+  const crossOriginPage = isCrossOriginPage(pageUrl);
+  const snapshotAvailable = Boolean(project.inspection.previewImage);
+  const previewMode: PreviewMode = project.inspection.canIframe && !crossOriginPage
+    ? "live"
+    : project.inspection.canIframe && crossOriginPage && !proxyFailed
+      ? "proxy"
+      : snapshotAvailable
+        ? "snapshot"
+        : project.inspection.canIframe
+          ? "live-limited"
+          : "unavailable";
+  const snapshotMatchesPage = samePageUrl(pageUrl, project.url) || samePageUrl(pageUrl, project.inspection.url);
+  const snapshotSize = useMemo(
+    () => project.inspection.previewSize ?? { width: 1440, height: 1000 },
+    [project.inspection.previewSize],
+  );
 
   // Persist the same serializable document the npm Studio uses. Debounced so editing is smooth.
   useEffect(() => {
@@ -262,16 +330,29 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
     setPageUrl(previous => previous === target ? previous : target);
   }, [document.nodes, frame, project.url]);
 
-  // Drive same-origin framed sites: scroll to the target and apply a visible highlight. Remote
-  // origins cannot be scripted, so the step still displays with an explicit limitation message.
+  // A new page gets a fresh iframe load and a fresh proxy attempt before falling back again.
   useEffect(() => {
+    setIframeReady(false);
+    setProxyFailed(false);
+    setPreviewLimited(false);
+  }, [pageUrl, project.url]);
+
+  // Drive same-origin framed pages (direct or through the sanitized proxy): scroll to the target
+  // and apply a visible highlight. A live cross-origin iframe cannot be scripted here.
+  useEffect(() => {
+    if (previewMode === "snapshot" || previewMode === "unavailable") return;
     if (!frame || !iframeReady) return;
     const iframe = iframeRef.current;
     if (!iframe) return;
     let frameDocument: Document | null = null;
     try { frameDocument = iframe.contentDocument; } catch { frameDocument = null; }
     if (!frameDocument) {
-      setPreviewLimited(true);
+      if (previewMode === "proxy") {
+        setProxyFailed(true);
+        setIframeReady(false);
+      } else {
+        setPreviewLimited(true);
+      }
       return;
     }
     setPreviewLimited(false);
@@ -303,7 +384,43 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
         setPreviewLimited(true);
       }
     }
-  }, [document.nodes, frame, iframeReady]);
+  }, [document.nodes, frame, iframeReady, previewMode]);
+
+  // Snapshot fallback: scroll the captured full-page image to the same document coordinates.
+  useEffect(() => {
+    if (previewMode !== "snapshot" || !snapshotMatchesPage || !activeNode) return;
+    if (activeNode.type !== "show" && activeNode.type !== "scroll") return;
+    const scroller = snapshotScrollerRef.current;
+    if (!scroller) return;
+    const bounds = boundsForTarget(project.inspection, activeNode.target);
+    if (!bounds) return;
+    const stageWidth = scroller.clientWidth || scroller.getBoundingClientRect().width || snapshotSize.width;
+    const scale = stageWidth / snapshotSize.width;
+    const viewport = scroller.clientHeight || 0;
+    const height = bounds.height * scale;
+    const offset = bounds.y * scale;
+    const align = activeNode.scroll?.align ?? "start";
+    const base = align === "center" ? offset - (viewport - height) / 2 : align === "end" ? offset - viewport + height : offset;
+    scroller.scrollTop = Math.max(0, base + (activeNode.scroll?.offsetPx ?? 0) * scale);
+  }, [previewMode, snapshotMatchesPage, activeNode, document.nodes, project.inspection, snapshotSize.width]);
+
+  const handleProxyLoad = useCallback(() => {
+    if (previewMode !== "proxy") return;
+    let proxyDocument: Document | null = null;
+    try { proxyDocument = iframeRef.current?.contentDocument ?? null; } catch { proxyDocument = null; }
+    const marker = proxyDocument?.querySelector('meta[name="seene-proxy"]')?.getAttribute("content");
+    const body = proxyDocument?.body;
+    const hasContent = Boolean(marker === "ok" && body && (
+      (body.textContent ?? "").trim().length > 0 || body.querySelector("img, svg, video, canvas, picture")
+    ));
+    if (!hasContent) {
+      setProxyFailed(true);
+      setIframeReady(false);
+      return;
+    }
+    setProxyFailed(false);
+    setIframeReady(true);
+  }, [previewMode]);
 
   useEffect(() => () => {
     if (autosave.current) clearTimeout(autosave.current);
@@ -313,8 +430,29 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
     }
   }, []);
 
-  const currentStep = frame ? document.nodes.find(node => node.id === frame.activeNodeId) : undefined;
-  const statusText = session.playing ? "Playing" : "Live preview";
+  const snapshotHighlight = (() => {
+    if (previewMode !== "snapshot" || !snapshotMatchesPage || !activeNode) return undefined;
+    if (activeNode.type !== "highlight" && !activeNode.highlight) return undefined;
+    const bounds = boundsForTarget(project.inspection, activeNode.target);
+    if (!bounds) return undefined;
+    return {
+      bounds,
+      color: activeNode.highlight?.color ?? "#7c9cff",
+      paddingPx: activeNode.highlight?.paddingPx ?? 8,
+    };
+  })();
+  const fallbackSnapshot = previewMode === "snapshot" && project.inspection.canIframe;
+  const previewNotice =
+    project.inspection.canIframe && previewMode !== "snapshot" && (previewLimited || previewMode === "live-limited")
+      ? "This site is cross-origin, so browser security prevents Seene from scrolling or highlighting inside the live preview. Steps are saved and can still be exported as JSON."
+      : fallbackSnapshot && proxyFailed
+        ? "The local preview proxy could not render this site, so Seene switched to the captured full-page snapshot. Steps scroll and highlight inside the snapshot."
+        : fallbackSnapshot && !snapshotMatchesPage
+          ? "No snapshot was captured for this page, so Seene is showing the inspected home page instead."
+          : !project.inspection.canIframe && project.inspection.fallbackReason
+            ? project.inspection.fallbackReason
+            : undefined;
+  const statusText = session.playing ? "Playing" : previewMode === "snapshot" ? "Snapshot preview" : "Live preview";
 
   return (
     <main data-seene-preview="" data-seene-walkthrough-studio="" data-seene-website-studio="" className="seene-walkthrough-studio" style={{ "--seene-scene-backdrop": "#000" } as CSSProperties}>
@@ -400,18 +538,43 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
 
         <div className="seene-studio-main">
           <div className="seene-studio-viewport seene-viewport" aria-label="Website preview" ref={viewportRef} style={{ "--seene-stage-scale": 1 } as CSSProperties}>
-            {project.inspection.canIframe ? (
+            {previewMode === "live" || previewMode === "proxy" || previewMode === "live-limited" ? (
               <iframe
                 ref={iframeRef}
                 title="Imported website preview"
-                src={pageUrl}
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                src={previewMode === "proxy" ? websiteProxyUrl(pageUrl) : pageUrl}
+                sandbox={previewMode === "proxy" ? "allow-same-origin" : "allow-scripts allow-same-origin allow-forms allow-popups"}
                 referrerPolicy="no-referrer"
-                onLoad={() => setIframeReady(true)}
-                style={{ width: "100%", height: "100%", border: 0, background: "#fff", transform: "scale(var(--seene-stage-scale, 1))", transformOrigin: "center center" }}
+                onLoad={previewMode === "proxy" ? handleProxyLoad : () => setIframeReady(true)}
+                onError={previewMode === "proxy" ? () => { setProxyFailed(true); setIframeReady(false); } : undefined}
+                data-preview-mode={previewMode}
+                style={{ width: "100%", height: "100%", border: 0, background: "#fff", transform: previewMode === "live-limited" ? undefined : "scale(var(--seene-stage-scale, 1))", transformOrigin: "center center" }}
               />
-            ) : project.inspection.previewImage ? (
-              <img src={project.inspection.previewImage} alt={`Inspected snapshot of ${project.inspection.title}`} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top", transform: "scale(var(--seene-stage-scale, 1))" }} />
+            ) : previewMode === "snapshot" && project.inspection.previewImage ? (
+              <div ref={snapshotScrollerRef} className="seene-snapshot-scroll" data-preview-mode="snapshot">
+                <div className="seene-snapshot-stage" style={{ aspectRatio: `${snapshotSize.width} / ${snapshotSize.height}` }}>
+                  <img
+                    src={project.inspection.previewImage}
+                    alt={`Inspected snapshot of ${project.inspection.title}`}
+                    draggable={false}
+                  />
+                  {snapshotHighlight ? (
+                    <div
+                      className="seene-snapshot-highlight"
+                      role="presentation"
+                      style={{
+                        left: `${(snapshotHighlight.bounds.x / snapshotSize.width) * 100}%`,
+                        top: `${(snapshotHighlight.bounds.y / snapshotSize.height) * 100}%`,
+                        width: `${(snapshotHighlight.bounds.width / snapshotSize.width) * 100}%`,
+                        height: `${(snapshotHighlight.bounds.height / snapshotSize.height) * 100}%`,
+                        outlineColor: snapshotHighlight.color,
+                        outlineOffset: `${snapshotHighlight.paddingPx}px`,
+                        background: `${snapshotHighlight.color}22`,
+                      }}
+                    />
+                  ) : null}
+                </div>
+              </div>
             ) : (
               <div className="seene-empty seene-chrome" style={{ height: "100%" }}>
                 <h1>{project.inspection.title}</h1>
@@ -419,19 +582,14 @@ function WebsiteStudio({ project, initialScene, onReload }: { project: WebsitePr
                 <a className="seene-control" href={project.url} target="_blank" rel="noreferrer noopener">Open the live site</a>
               </div>
             )}
-            {previewLimited && project.inspection.canIframe ? (
-              <div role="status" className="seene-studio-notice" style={{ position: "absolute", left: 12, right: 12, bottom: 12, borderRadius: 10, zIndex: 2 }}>
-                This site is cross-origin, so browser security prevents Seene from scrolling or highlighting inside the live preview. Steps are saved and can still be exported as JSON.
+            {previewNotice ? (
+              <div role="status" className="seene-studio-notice seene-preview-notice">
+                {previewNotice}
               </div>
             ) : null}
-            {!project.inspection.canIframe && project.inspection.fallbackReason ? (
-              <div role="status" className="seene-studio-notice" style={{ position: "absolute", left: 12, right: 12, bottom: 12, borderRadius: 10, zIndex: 2 }}>
-                {project.inspection.fallbackReason}
-              </div>
-            ) : null}
-            {currentStep ? (
-              <div className="seene-walkthrough-caption" data-position={currentStep.caption?.position ?? "bottom"} role="note" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: (previewLimited && project.inspection.canIframe) || (!project.inspection.canIframe && project.inspection.fallbackReason) ? 68 : 18, zIndex: 2 }}>
-                {currentStep.caption?.text ?? currentStep.title}
+            {activeNode ? (
+              <div className="seene-walkthrough-caption" data-position={activeNode.caption?.position ?? "bottom"} role="note" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: previewNotice ? 68 : 18, zIndex: 2 }}>
+                {activeNode.caption?.text ?? activeNode.title}
               </div>
             ) : null}
           </div>

@@ -22,6 +22,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("website import view", () => {
@@ -54,6 +55,35 @@ describe("website import view", () => {
 
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: second.url })));
     expect(inspect).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains that website inspection needs the local server on the static Pages build", async () => {
+    vi.stubEnv("MODE", "pages");
+    const inspect = vi.spyOn(platformApi, "inspectWebsiteUrl");
+    render(<ImportView initialUrl="https://example.com/" />);
+
+    expect(screen.getByRole("status").textContent).toMatch(/local Seene platform server/i);
+    const url = screen.getByLabelText("Website URL") as HTMLInputElement;
+    expect(url.value).toBe("https://example.com/");
+    expect(screen.getByRole("button", { name: "Inspect website" })).toBeTruthy();
+    expect(screen.queryByText("Inspecting…")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inspect website" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/local Seene platform server/i);
+    expect(screen.queryByRole("button", { name: "Create walkthrough" })).toBeNull();
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it("does not attempt inspection on a static host when the URL form is submitted", async () => {
+    vi.stubEnv("MODE", "pages");
+    const inspect = vi.spyOn(platformApi, "inspectWebsiteUrl");
+    render(<ImportView />);
+
+    fireEvent.change(screen.getByLabelText("Website URL"), { target: { value: "https://example.com/" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect website" }));
+
+    expect(screen.getByRole("alert").textContent).toMatch(/local Seene platform server/i);
+    expect(inspect).not.toHaveBeenCalled();
   });
 
   it("ignores an earlier inspection response after the starting URL changes", async () => {

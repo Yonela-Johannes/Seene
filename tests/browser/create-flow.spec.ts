@@ -66,7 +66,10 @@ test("homepage presents the primary URL workflow and studio entry points", async
   await expect(page.getByRole("heading", { name: /Turn websites|Present your React/i })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Studio" })).toHaveAttribute("href", "#/projects");
   await page.goto("/#/create?kind=scene");
-  await expect(page.getByRole("heading", { name: "New scene" })).toBeVisible();
+  const heading = page.getByRole("heading", { name: "New scene" });
+  await expect(heading).toBeVisible();
+  // Page headings are left aligned, not centered by the shared .seene-h2 rule.
+  await expect.poll(() => heading.evaluate(element => getComputedStyle(element).textAlign)).toBe("left");
 });
 
 test("creation flow selects a source, orders real targets and opens the new walkthrough", async ({ page }) => {

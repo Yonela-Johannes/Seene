@@ -21,9 +21,11 @@ test("homepage CTA imports a website URL into the shared walkthrough Studio", as
   await page.getByRole("button", { name: /Create walkthrough/i }).click();
 
   await expect(page).toHaveURL(/#\/import\?url=/);
-  await expect(
-    page.getByRole("heading", { name: "Start with a website URL" }),
-  ).toBeVisible();
+  const importHeading = page.getByRole("heading", {
+    name: "Start with a website URL",
+  });
+  await expect(importHeading).toBeVisible();
+  await expect.poll(() => importHeading.evaluate(element => getComputedStyle(element).textAlign)).toBe("left");
   await expect(
     page.getByRole("button", { name: "Create walkthrough" }),
   ).toBeVisible({ timeout: 30_000 });
